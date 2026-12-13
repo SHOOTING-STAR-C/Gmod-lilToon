@@ -2,6 +2,10 @@
 
 [首页](../README.md) · [渲染架构](architecture.md) · [材质指南](materials.md) · [部署](deployment.md)
 
+## 接入共享材质运行时
+
+模型插件作者请先阅读[共享材质运行时开发指南](material-runtime.md)。其中包含独立 Win64 模块的构建安装、模型路径清单、客户端请求、队列时序、原生回退和验收步骤。核心着色器可以单独构建。
+
 ## 搭建环境
 
 使用 Windows x64、Python 3.11 或更新版本、MSVC x64 C++ 工具、Windows SDK、Valve Source SDK 源码和 GMod。示例纹理生成需要 Pillow。构建不读取模型、Unity 或 Blender 工程。

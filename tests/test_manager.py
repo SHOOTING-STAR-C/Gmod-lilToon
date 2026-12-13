@@ -103,7 +103,7 @@ class ManagerTests(unittest.TestCase):
             if path.suffix in {".cmd", ".ps1", ".md"}:
                 self.assertEqual(path.read_bytes(), (self.manager / path.name).read_bytes(), path)
         for expected, cmd in zip(
-            ("Install", "Enable", "Disable", "Uninstall", "Status"),
+            ("Install", "Enable", "Disable", "Uninstall", "Status", "Update"),
             sorted(self.manager.glob("*.cmd")),
             strict=True,
         ):
