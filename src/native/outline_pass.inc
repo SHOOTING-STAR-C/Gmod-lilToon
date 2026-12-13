@@ -1,0 +1,128 @@
+// The SDK exposes culling on/off in the shadow state. Cull the front via VFACE
+// instead of mutating the engine's global winding state. Only enabled materials draw.
+if (params[USEOUTLINE]->GetIntValue() && params[OUTLINEWIDTH]->GetFloatValue() > 0) {
+    const auto &pack = OutlineOptions::read(params[OUTLINEZBIAS], params[OUTLINEZBIAS]->GetStringValue());
+    if (pShaderShadow && !pack.valid)
+        Warning("Gmod-lilToon: invalid outline parameters. Ignoring invalid fields.\n");
+    const bool cutout = IS_FLAG_SET(MATERIAL_VAR_ALPHATEST);
+    SHADOW_STATE {
+        SetInitialShadowState();
+        pShaderShadow->VertexShaderVertexFormat(VERTEX_POSITION | VERTEX_NORMAL | VERTEX_FORMAT_COMPRESSED, 1, 0,
+                                                4);
+        pShaderShadow->EnableCulling(false);
+        pShaderShadow->DepthFunc(SHADER_DEPTHFUNC_NEAREROREQUAL);
+        pShaderShadow->EnableDepthWrites(!transparent);
+        pShaderShadow->EnableAlphaTest(cutout || !transparent || pass.tinyCut());
+        if (!cutout && (!transparent || pass.tinyCut()))
+            pShaderShadow->AlphaFunc(SHADER_ALPHAFUNC_GEQUAL, 1.f / 255.f);
+        if (cutout) {
+            if (pass.mode(false) == 1 || pass.mode(false) == 2)
+                pShaderShadow->AlphaFunc(SHADER_ALPHAFUNC_GREATER, 0);
+            else
+                pShaderShadow->AlphaFunc(SHADER_ALPHAFUNC_GEQUAL, pass.threshold());
+            if (pass.atoc())
+                pShaderShadow->EnableAlphaToCoverage(true);
+        }
+        if (transparent) {
+            pShaderShadow->EnableBlending(true);
+            pShaderShadow->BlendFunc(params[PREMULTIPLY]->GetIntValue() ? SHADER_BLEND_ONE
+                                                                        : SHADER_BLEND_SRC_ALPHA,
+                                     SHADER_BLEND_ONE_MINUS_SRC_ALPHA);
+        }
+        for (int j = 0; j < 3; ++j) {
+            auto slot = static_cast<Sampler_t>(j);
+            pShaderShadow->EnableTexture(slot, true);
+            pShaderShadow->EnableSRGBRead(slot, j == 1);
+        }
+        pShaderShadow->EnableSRGBWrite(true);
+        pShaderShadow->SetVertexShader("lilsrc_model_vs30", 0);
+        pShaderShadow->SetPixelShader("lilsrc_surface_ps30", 0);
+    }
+    DYNAMIC_STATE {
+        pShaderAPI->SetDefaultState();
+        auto f = [&](int id) { return params[id]->GetFloatValue(); };
+        if (transparent || cutout)
+            BindTexture(SHADER_SAMPLER0, BASETEXTURE, FRAME);
+        else
+            pShaderAPI->BindStandardTexture(SHADER_SAMPLER0, TEXTURE_WHITE);
+        if (params[OUTLINETEX]->IsTexture())
+            BindTexture(SHADER_SAMPLER1, OUTLINETEX);
+        else
+            pShaderAPI->BindStandardTexture(SHADER_SAMPLER1, TEXTURE_WHITE);
+        if (masked && params[ALPHAMASK]->IsTexture())
+            BindTexture(SHADER_SAMPLER2, ALPHAMASK);
+        else
+            pShaderAPI->BindStandardTexture(SHADER_SAMPLER2, TEXTURE_WHITE);
+
+        float geometry[4] = {f(OUTLINEWIDTH) / 2.54f, clamp(f(OUTLINEFIXWIDTH), 0.f, 1.f), pack.bias, 0};
+        float eye[4] = {};
+        pShaderAPI->GetWorldSpaceCameraPosition(eye);
+        pShaderAPI->SetVertexShaderConstant(234, geometry);
+        pShaderAPI->SetVertexShaderConstant(235, eye);
+        pShaderAPI->SetVertexShaderConstant(48, params[BASETEXTURETRANSFORM]->GetMatrixValue().Base(), 2);
+        uploadMainUV(pShaderAPI, mainST, motion, animated, rawBC, pass,
+                     params[BASETEXTURETRANSFORM]->GetMatrixValue().Base(), false, true);
+        float tint[4] = {1, 1, 1, 1}, mainColor[4];
+        ComputeModulationColor(tint);
+        params[MAINCOLOR]->GetVecValue(mainColor, 4);
+        float ink[4], transform[4];
+        params[OUTLINECOLOR]->GetVecValue(ink, 4);
+        params[ALPHAMASKUV]->GetVecValue(transform, 4);
+        float options[4] = {f(OUTLINEENABLELIGHTING), float(transparent || cutout),
+                            float(transparent && params[PREMULTIPLY]->GetIntValue()), tint[3] * mainColor[3]};
+        float alpha[4] = {masked ? float(maskMode) : 0, f(ALPHAMASKSCALE), f(ALPHAMASKVALUE), 0};
+        pShaderAPI->SetPixelShaderConstant(132, ink);
+        pShaderAPI->SetPixelShaderConstant(133, options);
+        pShaderAPI->SetPixelShaderConstant(134, alpha);
+        pShaderAPI->SetPixelShaderConstant(135, transform);
+        pShaderAPI->SetPixelShaderStateAmbientLightCube(80);
+        LightState_t lights = {};
+        pShaderAPI->GetDX9LightState(&lights);
+        float sun[4] = {0, 0, 1, 0}, color[4] = {};
+        if (lights.m_nNumLights) {
+            const LightDesc_t &l = pShaderAPI->GetLight(0);
+            bool local = l.m_Type != MATERIAL_LIGHT_DIRECTIONAL;
+            Vector dir = local ? l.m_Position : -l.m_Direction;
+            for (int j = 0; j < 3; ++j) {
+                sun[j] = dir[j];
+                color[j] = l.m_Color[j];
+            }
+            sun[3] = local;
+        }
+        float limits[4] = {f(LIGHTMINLIMIT), f(LIGHTMAXLIMIT), 0, 0};
+        pShaderAPI->SetPixelShaderConstant(86, sun);
+        fields.adjust(87, color);
+        pShaderAPI->SetPixelShaderConstant(87, color);
+        fields.adjust(112, limits);
+        pShaderAPI->SetPixelShaderConstant(112, limits);
+        pShaderAPI->SetVertexShaderIndex(CharacterStyle::OutlineVS + 2 * (pShaderAPI->GetCurrentNumBones() > 0) +
+                                         (vertexCompression == VERTEX_COMPRESSION_ON));
+        if (pack.extended) {
+            float data[7][4] = {};
+            for (int j = 0; j < 4; ++j) {
+                data[0][j] = pack.uv[j];
+                data[2][j] = pack.hsvg[j];
+                data[3][j] = pack.lit[j];
+                data[4][j] = pack.light[j];
+            }
+            data[4][3] = pack.hsvg.present ? 1.f : 0.f;
+            if (rawBC) {
+                data[0][3] += data[0][1];
+                data[0][1] *= -1;
+            }
+            LayerMath::motion(data[1], pack.motion.v, pack.motion[2], (float)pShaderAPI->CurrentTime(), false);
+            if (pack.lit[3] > 0) {
+                float view[16];
+                pShaderAPI->GetMatrix(MATERIAL_VIEW, view);
+                for (int j = 0; j < 3; ++j) {
+                    data[5][j] = view[4 * j];
+                    data[6][j] = view[4 * j + 1];
+                }
+            }
+            pShaderAPI->SetPixelShaderConstant(136, &data[0][0], 7);
+        }
+        const int program = pack.extended ? Compact::OutlineExtended : CharacterStyle::OutlinePS;
+        pShaderAPI->SetPixelShaderIndex(Compact::surfaceIndex(program, pass.detail(false, true)));
+    }
+    Draw();
+}
