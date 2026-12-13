@@ -93,3 +93,52 @@ concommand.Add("lil_p1_preview",function()
     function angle:OnValueChanged(value) frame.yaw=value end
     frame:MakePopup()
 end)
+
+-- Check once when the client enters a map. Applying the native DLL requires GMod to be closed;
+-- the management script performs the verified download and installation outside the game.
+local function versionParts(value)
+    local major,minor,patch=(value or ""):match("^v?(%d+)%.(%d+)%.(%d+)$")
+    if not major then return nil end
+    return tonumber(major),tonumber(minor),tonumber(patch)
+end
+
+local function isNewerVersion(latest,current)
+    local a,b,c=versionParts(latest)
+    if not a then return false end
+    local x,y,z=versionParts(current)
+    if not x then return true end
+    if a~=x then return a>x end
+    if b~=y then return b>y end
+    return c>z
+end
+
+local updateCheckStarted=false
+hook.Add("InitPostEntity","GmodLilToon.CheckForUpdates",function()
+    if updateCheckStarted then return end
+    updateCheckStarted=true
+    timer.Simple(15,function()
+        if not http or not util or not util.JSONToTable then return end
+        http.Fetch("https://api.github.com/repos/SHOOTING-STAR-C/Gmod-lilToon/releases/latest",function(body)
+            local release=util.JSONToTable(body or "")
+            if not istable(release) or release.draft or release.prerelease or
+                not isNewerVersion(release.tag_name,file.Read("addons/lilsource_core/Gmod-lilToon-version.txt","GAME")) then
+                return
+            end
+            Derma_Query(
+                "发现 Gmod-lilToon 新版本 "..release.tag_name.."。\n\n请退出 GMod，然后在管理包文件夹双击「06-检查更新.cmd」。脚本会自动下载、校验并安装更新。",
+                "Gmod-lilToon 更新",
+                "知道了",
+                function() end,
+                "查看发行说明",
+                function()
+                    if isstring(release.html_url) and release.html_url:match("^https://github%.com/SHOOTING%-STAR%-C/Gmod%-lilToon/releases/") then
+                        gui.OpenURL(release.html_url)
+                    end
+                end
+            )
+        end,function() end,{
+            ["User-Agent"]="Gmod-lilToon-Updater",
+            ["Accept"]="application/vnd.github+json"
+        })
+    end)
+end)

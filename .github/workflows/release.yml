@@ -15,6 +15,7 @@ jobs:
       LILSOURCE_GAME: ${{ vars.LILSOURCE_GAME }}
       LILSOURCE_SDK: ${{ vars.LILSOURCE_SDK }}
       VSDEVCMD: ${{ vars.VSDEVCMD }}
+      LILSOURCE_VERSION: ${{ github.ref_name }}
 
     steps:
       - name: Check out source

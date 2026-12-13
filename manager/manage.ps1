@@ -1,7 +1,7 @@
 ﻿#requires -Version 5.1
 [CmdletBinding()]
 param(
-    [ValidateSet('Status','Install','Enable','Disable','Uninstall')]
+    [ValidateSet('Status','Install','Update','Enable','Disable','Uninstall')]
     [string]$Action = 'Status',
     [string]$Game,
     [switch]$CheckOnly
@@ -9,6 +9,11 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 if ($Host.Name -eq 'ConsoleHost') { [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false) }
+$installedVersion = ''
+$packageVersion = ''
+$updateTemp = $null
+$versionFile = Join-Path $PSScriptRoot 'Gmod-lilToon-version.txt'
+if ([IO.File]::Exists($versionFile)) { $packageVersion = [IO.File]::ReadAllText($versionFile).Trim() }
 $addon = 'garrysmod/addons/lilsource_core'
 $dll = 'bin/win64/game_shader_dx9.dll'
 # This allowlist is independent of the archive and receipts. Never accept extra paths.
@@ -21,6 +26,7 @@ $paths = @(
     "$addon/LICENSE-lilToon.txt"
     "$addon/LICENSE-Valve-SDK.txt"
     "$addon/lua/autorun/client/lilsource_status.lua"
+    "$addon/Gmod-lilToon-version.txt"
     foreach ($name in 'demo','surface_demo','layers_demo','style_demo','joint_demo','multi_demo','coverage_demo','prepass_demo') {
         "$addon/materials/lilsource/$name.vmt"
     }
@@ -83,6 +89,10 @@ function Get-Digest([string]$File) {
 
 function Read-Hashes([string]$File) {
     $data = [IO.File]::ReadAllText($File) | ConvertFrom-Json
+    if ($data.PSObject.Properties['files']) {
+        $script:installedVersion = [string]$data.version
+        $data = $data.files
+    }
     $map = @{}
     foreach ($item in $data.PSObject.Properties) {
         if ($item.Name -cnotin $paths -or $item.Value -notmatch '^[0-9a-f]{64}$') {
@@ -92,6 +102,65 @@ function Read-Hashes([string]$File) {
     }
     if ($map.Count -ne $paths.Count) { throw "清单不完整 $File" }
     return $map
+}
+
+function Get-LatestRelease {
+    [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+    $headers = @{ 'User-Agent'='Gmod-lilToon-Updater'; 'Accept'='application/vnd.github+json' }
+    $release = Invoke-RestMethod -Uri 'https://api.github.com/repos/SHOOTING-STAR-C/Gmod-lilToon/releases/latest' -Headers $headers -TimeoutSec 20
+    if ($release.draft -or $release.prerelease -or $release.tag_name -notmatch '^v\d+\.\d+\.\d+$') {
+        throw 'GitHub 返回了无效的稳定版 Release 信息。'
+    }
+    return $release
+}
+
+function Get-ReleaseAsset($Release, [string]$Name) {
+    $foundAssets = @($Release.assets | Where-Object { $_.name -eq $Name -and $_.state -eq 'uploaded' })
+    if ($foundAssets.Count -ne 1) { throw "Release 缺少唯一的 $Name 附件。" }
+    $uri = [Uri]$foundAssets[0].browser_download_url
+    if (!$uri.IsAbsoluteUri -or $uri.Scheme -ne 'https' -or $uri.Host -ne 'github.com' -or
+        $uri.AbsolutePath -notmatch '^/SHOOTING-STAR-C/Gmod-lilToon/releases/download/') {
+        throw "Release 附件地址无效：$Name"
+    }
+    return $foundAssets[0]
+}
+
+function Download-UpdatePayload($Release) {
+    $script:updateTemp = Join-Path ([IO.Path]::GetTempPath()) ('Gmod-lilToon-update-' + [guid]::NewGuid().ToString('N'))
+    [void][IO.Directory]::CreateDirectory($script:updateTemp)
+    $zipAsset = Get-ReleaseAsset $Release 'Gmod-lilToon-setup.zip'
+    $hashAsset = Get-ReleaseAsset $Release 'Gmod-lilToon-setup.sha256'
+    if ($zipAsset.size -le 0 -or $zipAsset.size -gt 64MB) { throw '管理包大小超出允许范围。' }
+    $zipPath = Join-Path $script:updateTemp 'Gmod-lilToon-setup.zip'
+    $hashPath = Join-Path $script:updateTemp 'Gmod-lilToon-setup.sha256'
+    Invoke-WebRequest -Uri $hashAsset.browser_download_url -UserAgent 'Gmod-lilToon-Updater' -OutFile $hashPath -UseBasicParsing -TimeoutSec 120
+    $hashText = [IO.File]::ReadAllText($hashPath).Trim()
+    if ($hashText -notmatch '^([0-9a-fA-F]{64})\s+\*?Gmod-lilToon-setup\.zip$') { throw 'SHA-256 文件格式无效。' }
+    $expectedHash = $Matches[1].ToLowerInvariant()
+    Invoke-WebRequest -Uri $zipAsset.browser_download_url -UserAgent 'Gmod-lilToon-Updater' -OutFile $zipPath -UseBasicParsing -TimeoutSec 180
+    if ((Get-Digest $zipPath) -ne $expectedHash) { throw '下载的管理包 SHA-256 不符。' }
+
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $outer = [IO.Compression.ZipFile]::OpenRead($zipPath)
+    try {
+        $size = 0L
+        $entries = @{}
+        foreach ($entry in $outer.Entries) {
+            $size += $entry.Length
+            if ($size -gt 256MB -or !$entry.FullName -or $entry.FullName -match '[/\\]' -or
+                $entry.FullName -in @('.','..') -or $entries.ContainsKey($entry.FullName)) {
+                throw "管理包内容异常：$($entry.FullName)"
+            }
+            $entries.Add($entry.FullName,$entry)
+        }
+        foreach ($name in @('Gmod-lilToon-core.zip','Gmod-lilToon-core.sha256.json')) {
+            if (!$entries.ContainsKey($name)) { throw "管理包缺少 $name。" }
+            $input = $entries[$name].Open()
+            $output = [IO.File]::Create((Join-Path $script:updateTemp $name))
+            try { $input.CopyTo($output) } finally { $output.Dispose(); $input.Dispose() }
+        }
+    } finally { $outer.Dispose() }
+    return $script:updateTemp
 }
 
 function Assert-Idle {
@@ -176,7 +245,7 @@ function Save-Receipt([string]$File, $Value, [string]$Name, $OldHash) {
 function Invoke-Change {
     $from = if ($state -eq 'Disabled') { $disabled } else { $root }
     $to = if ($goal -eq 'Disabled') { $disabled } else { $root }
-    $replace = $Action -eq 'Install' -and $different
+    $replace = $Action -in @('Install','Update') -and ($different -or $Action -eq 'Update')
     $retire = $replace -or $goal -eq 'Absent'
     $prior = if ([IO.File]::Exists($receipt)) { Get-Digest $receipt }
     if ($replace) {
@@ -196,14 +265,14 @@ function Invoke-Change {
     if ($replace) {
         # Make the native DLL visible only after its matching programs are in place.
         foreach ($key in @($paths[1..($paths.Count-1)]) + $dll) {
-            Move-Tracked (Get-SafeFile $work "new/$key") (Get-SafeFile $root $key) $release[$key]
+            Move-Tracked (Get-SafeFile $work "new/$key") (Get-SafeFile $to $key) $release[$key]
         }
     }
     if ($goal -eq 'Absent') {
         if ($prior) { Move-Tracked $receipt (Get-SafeFile $work 'before/installed.json') $prior }
     } elseif ($replace -or !$prior) {
         $hashes = if ($replace) { $release } else { $current }
-        Save-Receipt $receipt $hashes 'installed.json' $prior
+        Save-Receipt $receipt @{ version=$packageVersion; files=$hashes } 'installed.json' $prior
     }
     $current.Clear()
     $after = Read-Installation
@@ -236,6 +305,28 @@ try {
     $different = @($paths | Where-Object { $current[$_] -ne $release[$_] }).Count -gt 0
     Write-Host "当前状态  $($labels[$state])    已核对 $($current.Count) 个核心文件"
     if ($current.Count) { Write-Host "DLL SHA-256  $($current[$dll])" }
+    if ($installedVersion) { Write-Host "安装版本  $installedVersion" }
+    if ($Action -eq 'Update') {
+        if ($state -eq 'Absent') { throw '尚未安装核心，请先运行一次“一键安装”。' }
+        Assert-Idle
+        $latest = Get-LatestRelease
+        $latestVersion = [string]$latest.tag_name
+        if ($installedVersion -eq $latestVersion) {
+            Write-Host "已是最新版本  $latestVersion" -ForegroundColor Green
+            exit 0
+        }
+        $currentLabel = if ($installedVersion) { $installedVersion } else { '未知' }
+        Write-Host "发现可用更新  $currentLabel -> $latestVersion" -ForegroundColor Yellow
+        if ($packageVersion -ne $latestVersion -or !$release.Count -or ![IO.File]::Exists($archive)) {
+            Write-Host '正在下载并校验管理包……'
+            $dist = Download-UpdatePayload $latest
+            $archive = Join-Path $dist 'Gmod-lilToon-core.zip'
+            $manifest = Join-Path $dist 'Gmod-lilToon-core.sha256.json'
+            $release = Read-Hashes $manifest
+            $packageVersion = $latestVersion
+            $different = @($paths | Where-Object { $current[$_] -ne $release[$_] }).Count -gt 0
+        }
+    }
     if ($Action -eq 'Status') {
         if (!$release.Count -or ![IO.File]::Exists($archive)) { Write-Warning '没有本地发布包。安装前请先解压完整管理包。' }
         elseif ($different -and $current.Count) { Write-Host '本地发布包版本不同。执行安装可切换版本。' }
@@ -249,12 +340,18 @@ try {
             $content = Read-Archive
             'Enabled'
         }
+        'Update' {
+            if (!$release.Count -or ![IO.File]::Exists($archive)) { throw '更新包不完整，未修改游戏文件。' }
+            $content = Read-Archive
+            if ($state -eq 'Disabled') { 'Disabled' } else { 'Enabled' }
+        }
         'Enable' { 'Enabled' }
         'Disable' { 'Disabled' }
         'Uninstall' { 'Absent' }
     }
     if ($state -eq 'Absent' -and $Action -in 'Enable','Disable') { throw '尚未安装，请先运行“一键安装”。' }
-    if ($state -eq $goal -and !($Action -eq 'Install' -and $different)) {
+    $needsChange = ($Action -eq 'Install' -and $different) -or $Action -eq 'Update'
+    if ($state -eq $goal -and !$needsChange) {
         Write-Host '已处于目标状态，无需修改。'
         exit 0
     }
@@ -282,5 +379,14 @@ try {
     Write-Host "操作停止  $($_.Exception.Message)" -ForegroundColor Red
     exit 1
 } finally {
+    if ($updateTemp -and [IO.Directory]::Exists($updateTemp)) {
+        try {
+            $tempPath = [IO.Path]::GetFullPath($updateTemp)
+            $tempRoot = [IO.Path]::GetFullPath([IO.Path]::GetTempPath())
+            if ($tempPath.StartsWith($tempRoot,[StringComparison]::OrdinalIgnoreCase)) {
+                Remove-Item -LiteralPath $tempPath -Recurse -Force
+            }
+        } catch { Write-Warning "无法清理临时更新目录 $updateTemp" }
+    }
     if ((Get-Variable -Name held -ErrorAction SilentlyContinue) -and $held) { $mutex.ReleaseMutex(); $mutex.Dispose() }
 }

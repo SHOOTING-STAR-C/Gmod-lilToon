@@ -2,6 +2,8 @@
 
 import hashlib
 import json
+import os
+import re
 import subprocess
 import sys
 import zipfile
@@ -9,7 +11,7 @@ import zipfile
 from lib.paths import BUILD, PAYLOAD, ROOT
 
 
-def package_manager(archive):
+def package_manager(archive, version_file):
     """Keep management tools separate from the raw game layout."""
     folder = ROOT / "manager"
     setup = archive.with_name("Gmod-lilToon-setup.zip")
@@ -24,8 +26,10 @@ def package_manager(archive):
             "03-一键关闭.cmd",
             "04-一键卸载.cmd",
             "05-查看状态.cmd",
+            "06-检查更新.cmd",
         )
     )
+    source.append(version_file)
     temp = setup.with_suffix(".tmp")
     with zipfile.ZipFile(temp, "w", compression=zipfile.ZIP_DEFLATED) as package:
         for file in source:
@@ -79,6 +83,12 @@ def main():
         files[addon + name] = ROOT / name
     out = BUILD / "dist"
     out.mkdir(parents=True, exist_ok=True)
+    version = os.environ.get("LILSOURCE_VERSION", "0.0.0-dev").strip()
+    if not re.fullmatch(r"(?:v\d+\.\d+\.\d+|0\.0\.0-dev)", version):
+        raise SystemExit("LILSOURCE_VERSION must be a vMAJOR.MINOR.PATCH release tag")
+    version_file = out / "Gmod-lilToon-version.txt"
+    version_file.write_text(version + "\n", encoding="utf8")
+    files[addon + "Gmod-lilToon-version.txt"] = version_file
     archive = out / "Gmod-lilToon-core.zip"
     manifest = {}
     with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_DEFLATED) as package:
@@ -95,7 +105,7 @@ def main():
         json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf8"
     )
     print(archive)
-    package_manager(archive)
+    package_manager(archive, version_file)
 
 
 if __name__ == "__main__":

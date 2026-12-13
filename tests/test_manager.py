@@ -47,11 +47,11 @@ class ManagerTests(unittest.TestCase):
         self.manager = Path(temp.name) / "manager"
         with zipfile.ZipFile(DIST / "Gmod-lilToon-setup.zip") as z:
             self.assertIsNone(z.testzip())
-            self.assertEqual(len([n for n in z.namelist() if n.endswith(".cmd")]), 5)
+            self.assertEqual(len([n for n in z.namelist() if n.endswith(".cmd")]), 6)
             z.extractall(self.manager)
         self.manifest = self.manager / "Gmod-lilToon-core.sha256.json"
         self.files = json.loads(self.manifest.read_text(encoding="utf8"))
-        self.assertEqual(len(self.files), 24)
+        self.assertEqual(len(self.files), 25)
         for name in ["bin/win64/gmod.exe", "garrysmod/gameinfo.txt", "garrysmod/addons/user/x.txt"]:
             path = self.game / name
             path.parent.mkdir(parents=True, exist_ok=True)
