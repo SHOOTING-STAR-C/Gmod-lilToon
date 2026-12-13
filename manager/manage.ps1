@@ -1,0 +1,286 @@
+﻿#requires -Version 5.1
+[CmdletBinding()]
+param(
+    [ValidateSet('Status','Install','Enable','Disable','Uninstall')]
+    [string]$Action = 'Status',
+    [string]$Game,
+    [switch]$CheckOnly
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+if ($Host.Name -eq 'ConsoleHost') { [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false) }
+$addon = 'garrysmod/addons/lilsource_core'
+$dll = 'bin/win64/game_shader_dx9.dll'
+# This allowlist is independent of the archive and receipts. Never accept extra paths.
+$paths = @(
+    $dll
+    'garrysmod/shaders/fxc/lilsrc_model_vs30.vcs'
+    'garrysmod/shaders/fxc/lilsrc_surface_ps30.vcs'
+    "$addon/README_使用说明.md"
+    "$addon/LICENSE"
+    "$addon/LICENSE-lilToon.txt"
+    "$addon/LICENSE-Valve-SDK.txt"
+    "$addon/lua/autorun/client/lilsource_status.lua"
+    foreach ($name in 'demo','surface_demo','layers_demo','style_demo','joint_demo','multi_demo','coverage_demo','prepass_demo') {
+        "$addon/materials/lilsource/$name.vmt"
+    }
+    foreach ($name in 'bands','flow','shade','orbit','cap','mask','surface','weave') {
+        "$addon/materials/lilsource/$name.vtf"
+    }
+)
+
+function Test-GameRoot([string]$Folder) {
+    return $Folder -and [IO.File]::Exists((Join-Path $Folder 'bin/win64/gmod.exe')) -and
+        [IO.File]::Exists((Join-Path $Folder 'garrysmod/gameinfo.txt'))
+}
+
+function Find-GameRoot {
+    $explicit = if ($Game) { $Game } elseif ($env:LILSOURCE_GAME) { $env:LILSOURCE_GAME }
+    if ($explicit) {
+        if (!(Test-GameRoot $explicit)) { throw "找不到 64 位 GMod，检查游戏根目录 $explicit" }
+        return (Get-Item -LiteralPath $explicit).FullName
+    }
+    for ($p = Get-Item -LiteralPath $PSScriptRoot; $null -ne $p; $p = $p.Parent) {
+        if (Test-GameRoot $p.FullName) { return $p.FullName }
+    }
+    $steam = Get-ItemPropertyValue -Path 'HKCU:\Software\Valve\Steam' -Name SteamPath -ErrorAction SilentlyContinue
+    $games = @()
+    if ($steam) {
+        $libs = @($steam)
+        $vdf = Join-Path $steam 'steamapps/libraryfolders.vdf'
+        if (Test-Path -LiteralPath $vdf) {
+            foreach ($line in [IO.File]::ReadLines($vdf)) {
+                if ($line -match '^\s*"path"\s*"([^"]+)"') { $libs += $Matches[1].Replace('\\','\') }
+            }
+        }
+        $games = @($libs | ForEach-Object {
+            $folder = Join-Path $_ 'steamapps/common/GarrysMod'
+            if (Test-GameRoot $folder) { (Get-Item -LiteralPath $folder).FullName }
+        } | Sort-Object -Unique)
+    }
+    if ($games.Count -ne 1) { throw '无法唯一定位游戏。请将 GarrysMod 文件夹拖到对应的 CMD 上，或指定 -Game。' }
+    return $games[0]
+}
+
+function Get-SafeFile([string]$Base, [string]$Key) {
+    $path = [IO.Path]::GetFullPath((Join-Path $Base $Key))
+    if (!$path.StartsWith("$root\",[StringComparison]::OrdinalIgnoreCase)) { throw "路径越界 $path" }
+    for ($p = $path; $p -ne $root; $p = [IO.Path]::GetDirectoryName($p)) {
+        try { $attrs = [IO.File]::GetAttributes($p) }
+        catch [IO.FileNotFoundException], [IO.DirectoryNotFoundException] { continue }
+        if ($attrs -band [IO.FileAttributes]::ReparsePoint) { throw "拒绝链接或目录联接 $p" }
+        if (($p -eq $path) -and ($attrs -band [IO.FileAttributes]::Directory)) { throw "目标被目录占用 $p" }
+    }
+    return $path
+}
+
+function Get-Digest([string]$File) {
+    $stream = [IO.File]::OpenRead($File)
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try { return [BitConverter]::ToString($sha.ComputeHash($stream)).Replace('-','').ToLowerInvariant() }
+    finally { $stream.Dispose(); $sha.Dispose() }
+}
+
+function Read-Hashes([string]$File) {
+    $data = [IO.File]::ReadAllText($File) | ConvertFrom-Json
+    $map = @{}
+    foreach ($item in $data.PSObject.Properties) {
+        if ($item.Name -cnotin $paths -or $item.Value -notmatch '^[0-9a-f]{64}$') {
+            throw "清单包含未知路径或无效散列 $File"
+        }
+        $map.Add($item.Name,$item.Value)
+    }
+    if ($map.Count -ne $paths.Count) { throw "清单不完整 $File" }
+    return $map
+}
+
+function Assert-Idle {
+    if (Get-Process -Name gmod,hl2,srcds,gmod_mcore -ErrorAction SilentlyContinue) {
+        throw '请先保存并完全退出 GMod 和本机服务端。脚本不会关闭游戏。'
+    }
+}
+
+function Read-Installation {
+    $active = @($paths | Where-Object { [IO.File]::Exists((Get-SafeFile $root $_)) })
+    $parked = @($paths | Where-Object { [IO.File]::Exists((Get-SafeFile $disabled $_)) })
+    if ($active.Count -and $parked.Count) { throw '启用和停用位置同时有文件。检查 DLL 冲突或中断记录。' }
+    if (!$active.Count -and !$parked.Count) {
+        if ([IO.File]::Exists($receipt)) { throw "存在安装记录但文件缺失，请核对 $store" }
+        return 'Absent'
+    }
+    $base = if ($parked.Count) { $disabled } else { $root }
+    if (($active.Count+$parked.Count) -ne $paths.Count) {
+        throw "组件不完整，或其他着色器占用了公共位置。不会覆盖或移除现有文件。请核对 $root\$dll"
+    }
+    $known = if ([IO.File]::Exists($receipt)) { Read-Hashes $receipt }
+             else { $release }
+    foreach ($key in $paths) {
+        $path = Get-SafeFile $base $key
+        $hash = Get-Digest $path
+        if ($hash -ne $known[$key]) { throw "文件已修改或属于其他版本，操作中止 $path" }
+        $current.Add($key,$hash)
+    }
+    if ($parked.Count) { return 'Disabled' }
+    return 'Enabled'
+}
+
+function Read-Archive {
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $zip = [IO.Compression.ZipFile]::OpenRead($archive)
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try {
+        $data = @{}
+        $size = 0
+        foreach ($entry in $zip.Entries) {
+            $key = $entry.FullName
+            $size += $entry.Length
+            if ($size -gt 256MB -or $key -cnotin $paths -or $data.ContainsKey($key)) {
+                throw "安装包条目异常 $key"
+            }
+            $stream = $entry.Open()
+            $buffer = [IO.MemoryStream]::new()
+            try {
+                $stream.CopyTo($buffer)
+                $bytes = $buffer.ToArray()
+            } finally { $buffer.Dispose(); $stream.Dispose() }
+            $hash = [BitConverter]::ToString($sha.ComputeHash($bytes)).Replace('-','')
+            if ($hash -ne $release[$key]) { throw "安装包 SHA-256 不符 $key" }
+            $data.Add($key,$bytes)
+        }
+        if ($data.Count -ne $paths.Count) { throw '安装包缺少组件。' }
+        return $data
+    } finally { $sha.Dispose(); $zip.Dispose() }
+}
+
+function Write-NewFile([string]$File, [byte[]]$Bytes) {
+    [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($File))
+    $handle = [IO.File]::Open($File, 'CreateNew', 'Write', 'None')
+    try { $handle.Write($Bytes,0,$Bytes.Length) } finally { $handle.Dispose() }
+}
+
+function Move-Tracked([string]$Source, [string]$Target, [string]$Expected) {
+    if ((Get-Digest $Source) -ne $Expected) { throw "切换前文件已变化 $Source" }
+    [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($Target))
+    [IO.File]::Move($Source,$Target)
+    $undo.Push(@($Target,$Source,$Expected))
+}
+
+function Save-Receipt([string]$File, $Value, [string]$Name, $OldHash) {
+    $temp = Get-SafeFile $work "new/$Name"
+    $json = ConvertTo-Json -InputObject $Value -Depth 12
+    Write-NewFile $temp ([Text.Encoding]::UTF8.GetBytes($json))
+    if ($OldHash) { Move-Tracked $File (Get-SafeFile $work "before/$Name") $OldHash }
+    Move-Tracked $temp $File (Get-Digest $temp)
+}
+
+function Invoke-Change {
+    $from = if ($state -eq 'Disabled') { $disabled } else { $root }
+    $to = if ($goal -eq 'Disabled') { $disabled } else { $root }
+    $replace = $Action -eq 'Install' -and $different
+    $retire = $replace -or $goal -eq 'Absent'
+    $prior = if ([IO.File]::Exists($receipt)) { Get-Digest $receipt }
+    if ($replace) {
+        foreach ($key in $paths) {
+            $staged = Get-SafeFile $work "new/$key"
+            Write-NewFile $staged $content[$key]
+            if ((Get-Digest $staged) -ne $release[$key]) { throw "暂存校验失败 $key" }
+        }
+    }
+    Assert-Idle
+    if ($state -ne 'Absent' -and ($state -ne $goal -or $replace)) {
+        foreach ($key in $paths) {
+            $target = if ($retire) { Get-SafeFile $work "before/$key" } else { Get-SafeFile $to $key }
+            Move-Tracked (Get-SafeFile $from $key) $target $current[$key]
+        }
+    }
+    if ($replace) {
+        # Make the native DLL visible only after its matching programs are in place.
+        foreach ($key in @($paths[1..($paths.Count-1)]) + $dll) {
+            Move-Tracked (Get-SafeFile $work "new/$key") (Get-SafeFile $root $key) $release[$key]
+        }
+    }
+    if ($goal -eq 'Absent') {
+        if ($prior) { Move-Tracked $receipt (Get-SafeFile $work 'before/installed.json') $prior }
+    } elseif ($replace -or !$prior) {
+        $hashes = if ($replace) { $release } else { $current }
+        Save-Receipt $receipt $hashes 'installed.json' $prior
+    }
+    $current.Clear()
+    $after = Read-Installation
+    if ($after -ne $goal) { throw '操作后状态核对失败。' }
+    if ($retire -and $state -ne 'Absent') { Write-Host "原版本备份  $work\before" }
+}
+
+try {
+    $root = Find-GameRoot
+    Write-Host "Gmod-lilToon    $root"
+    if ((Get-Item -LiteralPath $root -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) {
+        throw '请指定实际游戏目录，避免通过目录联接操作。'
+    }
+    $mutex = [Threading.Mutex]::new($false,'Local\Gmod-lilToon-Setup')
+    try { $held = $mutex.WaitOne(0) } catch [Threading.AbandonedMutexException] { $held = $true }
+    if (!$held) { throw '另一个管理脚本正在运行，请稍后再试。' }
+    $store = Join-Path $root 'artifacts/Gmod-lilToon'
+    $receipt = Get-SafeFile $store 'installed.json'
+    $disabled = Join-Path $store 'disabled'
+    $work = Join-Path $store ("history/" + (Get-Date -Format 'yyyyMMdd-HHmmss-fff') + '-' + [guid]::NewGuid().ToString('N').Substring(0,8))
+    $dist = if (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'Gmod-lilToon-core.sha256.json')) {
+        $PSScriptRoot
+    } else { Join-Path $PSScriptRoot '../build/dist' }
+    $archive = Join-Path $dist 'Gmod-lilToon-core.zip'
+    $manifest = Join-Path $dist 'Gmod-lilToon-core.sha256.json'
+    $release = if ([IO.File]::Exists($manifest)) { Read-Hashes $manifest } else { @{} }
+    $current = @{}
+    $state = Read-Installation
+    $labels = @{ Enabled='已启用'; Disabled='已关闭'; Absent='未安装' }
+    $different = @($paths | Where-Object { $current[$_] -ne $release[$_] }).Count -gt 0
+    Write-Host "当前状态  $($labels[$state])    已核对 $($current.Count) 个核心文件"
+    if ($current.Count) { Write-Host "DLL SHA-256  $($current[$dll])" }
+    if ($Action -eq 'Status') {
+        if (!$release.Count -or ![IO.File]::Exists($archive)) { Write-Warning '没有本地发布包。安装前请先解压完整管理包。' }
+        elseif ($different -and $current.Count) { Write-Host '本地发布包版本不同。执行安装可切换版本。' }
+        else { Write-Host '本地发布清单可用。' }
+        if ($state -eq 'Enabled') { Write-Host '启动游戏进入地图后，可在控制台输入 lil_status。' }
+        exit 0
+    }
+    $goal = switch ($Action) {
+        'Install' {
+            if (!$release.Count -or ![IO.File]::Exists($archive)) { throw '找不到完整发布包，请重新解压管理包或运行 tools/package_core.py。' }
+            $content = Read-Archive
+            'Enabled'
+        }
+        'Enable' { 'Enabled' }
+        'Disable' { 'Disabled' }
+        'Uninstall' { 'Absent' }
+    }
+    if ($state -eq 'Absent' -and $Action -in 'Enable','Disable') { throw '尚未安装，请先运行“一键安装”。' }
+    if ($state -eq $goal -and !($Action -eq 'Install' -and $different)) {
+        Write-Host '已处于目标状态，无需修改。'
+        exit 0
+    }
+    Assert-Idle
+    if ($CheckOnly) { Write-Host "预检通过，目标状态为 $($labels[$goal])。没有写入游戏目录。"; exit 0 }
+    $undo = [Collections.Stack]::new()
+    try {
+        Invoke-Change
+    } catch {
+        $reason = $_.Exception.Message
+        $failed = $false
+        while ($undo.Count) {
+            $entry = $undo.Pop()
+            try {
+                if ((Get-Digest $entry[0]) -ne $entry[2]) { throw "文件发生变化 $($entry[0])" }
+                [IO.File]::Move($entry[0],$entry[1])
+            } catch { $failed = $true; Write-Warning $_.Exception.Message }
+        }
+        if ($failed) { throw "回退不完整。请勿启动游戏，核对 $work 和 $disabled。$reason" }
+        throw "未完成，已撤销本次切换。$reason"
+    }
+    Write-Host "完成  $($labels[$goal])" -ForegroundColor Green
+    if ($goal -eq 'Enabled') { Write-Host '启动游戏进入地图后，可在控制台输入 lil_status。' }
+} catch {
+    Write-Host "操作停止  $($_.Exception.Message)" -ForegroundColor Red
+    exit 1
+} finally {
+    if ((Get-Variable -Name held -ErrorAction SilentlyContinue) -and $held) { $mutex.ReleaseMutex(); $mutex.Dispose() }
+}
