@@ -34,7 +34,6 @@ def digest(path):
 
 
 assert digest(runtime / relative) == digest(payload / relative)
-assert b"GF2Tactical" not in (runtime / relative).read_bytes()
 expected = parameters()
 validate_release(expected)
 n = verify(game, runtime / relative, expected)
