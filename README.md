@@ -22,6 +22,8 @@ Get-FileHash .\Gmod-lilToon-setup.zip -Algorithm SHA256
 
 将管理包完整解压到普通文件夹，保留其中的 `manage.ps1`、`Gmod-lilToon-core.zip` 和 `Gmod-lilToon-core.sha256.json`。**无需再解压内层 ZIP，也不要把管理包放进 `addons/`。** 核心文件分别安装到游戏的 `bin/win64/`、`garrysmod/shaders/fxc/` 和 `garrysmod/addons/lilsource_core/`。
 
+管理包还包含 **`材质开发文档/`**，内有材质指南、完整参数索引、效果查找、表面设置和 VMT 示例，模型作者无需查看或构建源码即可查阅。
+
 ### 2. 确认游戏目录并安装
 
 1. 在解压后的文件夹双击 **05-查看状态.cmd**，核对目标路径。游戏根目录应同时包含 `bin/win64/gmod.exe` 和 `garrysmod/gameinfo.txt`。

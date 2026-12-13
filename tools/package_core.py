@@ -15,9 +15,12 @@ def package_manager(archive, version_file):
     """Keep management tools separate from the raw game layout."""
     folder = ROOT / "manager"
     setup = archive.with_name("Gmod-lilToon-setup.zip")
-    source = [archive, archive.with_suffix(".sha256.json")]
+    source = [
+        (archive, archive.name),
+        (archive.with_suffix(".sha256.json"), archive.with_suffix(".sha256.json").name),
+    ]
     source.extend(
-        folder / name
+        (folder / name, name)
         for name in (
             "manage.ps1",
             "README_使用说明.md",
@@ -29,13 +32,30 @@ def package_manager(archive, version_file):
             "06-检查更新.cmd",
         )
     )
-    source.append(version_file)
+    source.append((version_file, version_file.name))
+    author_docs = "材质开发文档/"
+    source.append((ROOT / "docs/model-author.md", author_docs + "README.md"))
+    source.extend(
+        (file, author_docs + "docs/" + file.relative_to(ROOT / "docs").as_posix())
+        for file in sorted((ROOT / "docs").rglob("*"))
+        if file.is_file()
+        and file.name != "model-author.md"
+        and ROOT / "docs/internal" not in file.parents
+        and file.suffix.lower() in {".md", ".csv"}
+    )
+    source.extend(
+        (file, author_docs + "src/materials/" + file.name)
+        for file in sorted((ROOT / "src/materials").glob("*.vmt"))
+    )
+    source.append(
+        (folder / "README_使用说明.md", author_docs + "manager/README_使用说明.md")
+    )
     temp = setup.with_suffix(".tmp")
     with zipfile.ZipFile(temp, "w", compression=zipfile.ZIP_DEFLATED) as package:
-        for file in source:
-            package.write(file, file.name)
+        for file, name in source:
+            package.write(file, name)
     with zipfile.ZipFile(temp) as package:
-        if package.testzip() or any(package.read(f.name) != f.read_bytes() for f in source):
+        if package.testzip() or any(package.read(name) != file.read_bytes() for file, name in source):
             raise RuntimeError("Manager package verification failed")
     temp.replace(setup)
     setup.with_suffix(".sha256").write_text(
