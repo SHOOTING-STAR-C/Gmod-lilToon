@@ -227,9 +227,6 @@ float4 main(Surface i, float face : VFACE) : COLOR0 {
 #endif
     if(face<0 && surfaceLimits.z>0.5) { n=-n; orig=-orig; }
     float3 view=unit(eye.xyz-i.pos);
-#if STYLE && (REFLECTION || MATCAP || CAP2)
-    Fiber fiber=fiberBasis(n,orig,t,i.tangent.w,view,i.uv);
-#endif
     float3 delta = lightPos.xyz - i.pos * lightPos.w;
     float distance = length(delta);
     float3 L = unit(delta);
@@ -251,7 +248,13 @@ float4 main(Surface i, float face : VFACE) : COLOR0 {
     L=unit(combined+float3(.001,-.001,.002));
     float3 lobe=(dx*shDir.x+dy*shDir.y+dz*shDir.z)/3;
     float3 ambient=saturate(mean-lobe);
-    float3 lighting=clamp(max(0,mean+lobe)+key,surfaceLimits.x,surfaceLimits.y);
+    float3 incident=max(0,mean+lobe)+key;
+    float3 lighting=clamp(incident,surfaceLimits.x,surfaceLimits.y);
+    // Use scene light before the material floor. Include the extra vertex
+    // lights so a nearby dynamic light can still reveal the surface.
+    float3 scene=incident+i.fillLight;
+    float scenePeak=max(scene.r,max(scene.g,scene.b));
+    float visibilityInDark=lerp(smoothstep(0.0,0.05,scenePeak),1.0,saturate(probe.y));
     // Ease dark maps toward a display-referred response. Identical gain for
     // all channels preserves warm/cool lights. Respect both material limits.
     float peak=max(lighting.r,max(lighting.g,lighting.b));
@@ -294,6 +297,10 @@ float4 main(Surface i, float face : VFACE) : COLOR0 {
         color+=backColor.rgb*backColor.a*lighting*lerp(1,base.rgb,rflags.w)
                *band(nl,back.x,back.y)*pow(saturate(facing),back.z);
     }
+#endif
+    // Delay the fiber basis until after shadow evaluation to stay within ps_3_0 temporaries.
+#if STYLE && (REFLECTION || MATCAP || CAP2)
+    Fiber fiber=fiberBasis(n,orig,t,i.tangent.w,view,i.uv);
 #endif
     float layerAlpha=lerp(1,base.a,transparency.x);
     color*=layerAlpha;
@@ -420,6 +427,9 @@ float4 main(Surface i, float face : VFACE) : COLOR0 {
     color+=flakes(unityUV,lerp(orig,n,sparkNoise.z),view,L)*sparkle.rgb*sparkle.a*lerp(1,layerAlpha,opacityWeights.w)
            *lerp(1,base.rgb,sparkMix.x)*lerp(1,shadowMix,sparkMix.y)*lerp(1,lighting,sparkMix.z);
 #endif
+    // Fade the composed surface once, including HDR accents and unlit
+    // MatCaps. Keep emission independent and preserve the linear opt-out.
+    color*=probe.z>0 ? visibilityInDark : 1.0;
 #if LAYER_LAYOUT
     float4 e1=emitTint*sampleLayer(emit1Map,emitCoord(rawUV,emitST,emitMotion),layerOn.z);
     float4 e2=emit2Tint*sampleLayer(emit2Map,emitCoord(rawUV,emit2ST,emit2Motion),layerOn.w);

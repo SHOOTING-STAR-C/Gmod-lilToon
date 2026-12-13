@@ -198,6 +198,7 @@
 | 参数 | 用法 |
 |---|---|
 | `$lowlightlift` | Source 暗光补偿，默认 0.65，0 关闭。亮度接近 1 时逐步退出，按最亮通道选择统一增益 |
+| 极暗场景 | 启用暗光补偿时，使用材质限幅前的场景光，包括环境光、主光和附加灯。最亮通道在线性 0 到 0.05 之间时，表面、反射、MatCap 和闪粉平滑淡入。达到 0.05 后沿用普通光照。自发光在此之后合成，完全不受光的材质保持原亮度。设为 `$lowlightlift 0` 可保留严格的材质光照下限。 |
 | `$monochromelighting`、`$asunlit` | 对应 lilToon 光照去色与无光照混合，默认 0 |
 | `$reflectioncubehigh`、`$reflectioncuberange` | 配套导出器生成的高位立方体贴图与线性范围。低位保存在 `$reflectioncubetex`。普通线性立方体贴图只用后者，范围保持默认 0 |
 | `$basetexture`、`$bumpmap`、`$bumpscale` | 底图、可选的 Source RGB 切线法线、法线 XY 强度 |
