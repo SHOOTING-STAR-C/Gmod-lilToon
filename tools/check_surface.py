@@ -28,6 +28,9 @@ def main():
         "--preview", action="store_true", help="Save a three-step DX9 sphere render"
     )
     args = parser.parse_args()
+    if args.vsdevcmd is None:
+        parser.error("Set VSDEVCMD or pass --vsdevcmd with the path to VsDevCmd.bat")
+    args.vsdevcmd = args.vsdevcmd.expanduser().resolve()
     folder = BUILD / "surface_test"
     folder.mkdir(parents=True, exist_ok=True)
     fxc = args.payload / "garrysmod/shaders/fxc"

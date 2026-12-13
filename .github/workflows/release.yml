@@ -13,6 +13,7 @@ jobs:
     runs-on: [self-hosted, Windows, X64]
     env:
       LILSOURCE_GAME: ${{ vars.LILSOURCE_GAME }}
+      LILSOURCE_SDK: ${{ vars.LILSOURCE_SDK }}
       VSDEVCMD: ${{ vars.VSDEVCMD }}
 
     steps:

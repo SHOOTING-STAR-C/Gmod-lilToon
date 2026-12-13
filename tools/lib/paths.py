@@ -10,7 +10,8 @@ MATERIALS = ROOT / "src/materials"
 BUILD = ROOT / "build"
 MEDIA = ROOT / "docs/media"
 PAYLOAD = Path(os.environ.get("LILSOURCE_PAYLOAD", ROOT / "payload")).resolve()
-VSDEVCMD = Path(os.environ.get("VSDEVCMD", r"E:\software\GF2BuildTools\Common7\Tools\VsDevCmd.bat"))
+LILSOURCE_SDK = Path(os.environ["LILSOURCE_SDK"]).expanduser() if os.environ.get("LILSOURCE_SDK") else None
+VSDEVCMD = Path(os.environ["VSDEVCMD"]).expanduser() if os.environ.get("VSDEVCMD") else None
 
 
 def game_root(explicit=None):

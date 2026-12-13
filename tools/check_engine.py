@@ -12,7 +12,7 @@ from pathlib import Path
 from build import compile_library
 
 from .lib.contract import parameters
-from .lib.paths import BUILD, NATIVE, PAYLOAD, ROOT, VSDEVCMD, game_root
+from .lib.paths import BUILD, LILSOURCE_SDK, NATIVE, PAYLOAD, ROOT, VSDEVCMD, game_root
 from .lib.registration import BUILTINS
 
 
@@ -224,7 +224,7 @@ def main():
     p.add_argument("--total", type=int, default=255)
     p.add_argument("--game", type=Path)
     p.add_argument("--vsdevcmd", type=Path, default=VSDEVCMD)
-    p.add_argument("--sdk", type=Path, default=os.environ.get("LILSOURCE_SDK"))
+    p.add_argument("--sdk", type=Path, default=LILSOURCE_SDK)
     p.add_argument(
         "--surface", action="store_true", help="Use the production PS instead of the c64 readout PS"
     )
@@ -232,6 +232,12 @@ def main():
         "--release", action="store_true", help="Test the unmodified payload and joint demo at 255"
     )
     args = p.parse_args()
+    if args.vsdevcmd is None:
+        p.error("Set VSDEVCMD or pass --vsdevcmd with the path to VsDevCmd.bat")
+    if args.sdk is None:
+        p.error("Set LILSOURCE_SDK or pass --sdk with the Valve SDK src directory")
+    args.vsdevcmd = args.vsdevcmd.expanduser().resolve()
+    args.sdk = args.sdk.expanduser().resolve()
     if args.release:
         if args.total != 255:
             p.error("Release tests require 255 parameters")
@@ -239,7 +245,7 @@ def main():
     if args.total not in (255, 256, 257):
         p.error("Choose 255, 256, or the negative control 257")
     game = game_root(args.game)
-    sdk = (args.sdk or game / "artifacts/gf2_native/valve-sdk/src").resolve()
+    sdk = args.sdk
     report = (
         BUILD
         / "engine-check"
@@ -250,7 +256,7 @@ def main():
         root = Path(tmp)
         print("Isolated game:", root, flush=True)
         prepare(game, root)
-        fields, samples = probe(game, root, args.total, sdk, args.vsdevcmd.resolve(), args.release)
+        fields, samples = probe(game, root, args.total, sdk, args.vsdevcmd, args.release)
         if not args.surface:
             from .lib import vcs
             from .lib.paths import SHADERS

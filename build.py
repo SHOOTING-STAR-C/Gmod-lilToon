@@ -10,7 +10,16 @@ from pathlib import Path
 from tools.lib import vcs
 from tools.lib.contract import PS_COUNT, VS_COUNT, parameters, surface_options, vertex_options
 from tools.lib.demo_textures import write_demo
-from tools.lib.paths import BUILD, MATERIALS, NATIVE, PAYLOAD, SHADERS, VSDEVCMD, game_root
+from tools.lib.paths import (
+    BUILD,
+    LILSOURCE_SDK,
+    MATERIALS,
+    NATIVE,
+    PAYLOAD,
+    SHADERS,
+    VSDEVCMD,
+    game_root,
+)
 from tools.lib.registration import validate_release
 
 
@@ -154,13 +163,19 @@ def main():
         "--game", type=Path, help="GarrysMod root (default LILSOURCE_GAME or an ancestor)"
     )
     parser.add_argument(
-        "--sdk", type=Path, default=os.environ.get("LILSOURCE_SDK"), help="Valve SDK src directory"
+        "--sdk", type=Path, default=LILSOURCE_SDK, help="Valve SDK src directory"
     )
     parser.add_argument("--vsdevcmd", type=Path, default=VSDEVCMD)
     parser.add_argument("--out", type=Path, default=PAYLOAD, help="Output tree (default payload)")
     args = parser.parse_args()
+    if args.vsdevcmd is None:
+        parser.error("Set VSDEVCMD or pass --vsdevcmd with the path to VsDevCmd.bat")
+    if args.sdk is None:
+        parser.error("Set LILSOURCE_SDK or pass --sdk with the Valve SDK src directory")
+    args.vsdevcmd = args.vsdevcmd.expanduser().resolve()
+    args.sdk = args.sdk.expanduser().resolve()
     game = game_root(args.game)
-    sdk = (args.sdk or game / "artifacts/gf2_native/valve-sdk/src").resolve()
+    sdk = args.sdk
     out = args.out.resolve()
     if out == game:
         parser.error("Build into a staging directory, not the running game")
@@ -178,7 +193,7 @@ def main():
         folder.mkdir(parents=True, exist_ok=True)
     validate_release(parameters())
     compile_programs(game, sdk, fxc)
-    compile_library(sdk, args.vsdevcmd.resolve(), native, BUILD)
+    compile_library(sdk, args.vsdevcmd, native, BUILD)
     write_demo(materials)
     for name in (
         "demo.vmt",

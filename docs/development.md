@@ -16,11 +16,11 @@ python -m pip install -r requirements.txt
 
 ```powershell
 $env:LILSOURCE_GAME = (Resolve-Path '../../..').Path
-$env:LILSOURCE_SDK = Join-Path $env:LILSOURCE_GAME 'artifacts/gf2_native/valve-sdk/src'
-$env:VSDEVCMD = 'E:/software/GF2BuildTools/Common7/Tools/VsDevCmd.bat'
+$env:LILSOURCE_SDK = 'C:/Path/To/ValveSourceSDK/src'
+$env:VSDEVCMD = 'C:/Path/To/VisualStudio/Common7/Tools/VsDevCmd.bat'
 ```
 
-[paths.py](../tools/lib/paths.py) 负责定位目录。未设置游戏路径时从工程的上级目录寻找 `bin/win64/gmod.exe`。上述 SDK 和工具目录名来自开发机的历史布局，只读取 Valve SDK 与编译器。命令行可用 `--game`、`--sdk` 和 `--vsdevcmd` 覆盖。SDK 根应包含 `public/`、`mathlib/`、`tier1/` 和 `lib/public/x64/shaderlib.lib`。
+[paths.py](../tools/lib/paths.py) 负责定位项目目录。请将两个示例路径替换为本机 Valve Source SDK 和 `VsDevCmd.bat` 的实际位置；这两项不再默认绑定某台开发机的目录。未设置游戏路径时从工程的上级目录寻找 `bin/win64/gmod.exe`。命令行可用 `--game`、`--sdk` 和 `--vsdevcmd` 覆盖。SDK 根应包含 `public/`、`mathlib/`、`tier1/` 和 `lib/public/x64/shaderlib.lib`。
 
 ## 构建与检查
 
