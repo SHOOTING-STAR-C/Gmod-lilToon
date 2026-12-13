@@ -1,0 +1,198 @@
+"""Build the Windows x64 GMod shader against the local Valve SDK toolchain."""
+
+import argparse
+import os
+import shutil
+import subprocess
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+from tools.lib import vcs
+from tools.lib.contract import PS_COUNT, VS_COUNT, parameters, surface_options, vertex_options
+from tools.lib.demo_textures import write_demo
+from tools.lib.paths import BUILD, MATERIALS, NATIVE, PAYLOAD, SHADERS, VSDEVCMD, game_root
+from tools.lib.registration import validate_release
+
+
+def compile_programs(game, sdk, fxc):
+    vcs.configure(game, sdk)
+    vertex = SHADERS / "model_vs30.hlsl"
+    pixel = SHADERS / "surface_ps30.hlsl"
+    for name, path, profile, variants in (
+        (
+            "lilsrc_model_vs30",
+            vertex,
+            "vs_3_0",
+            [vertex_options(index) for index in range(VS_COUNT)],
+        ),
+        (
+            "lilsrc_surface_ps30",
+            pixel,
+            "ps_3_0",
+            [surface_options(index) for index in range(PS_COUNT)],
+        ),
+    ):
+        # Compile and checksum the same immutable include tree for every variant.
+        source = vcs.expand(path).encode()
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            programs = list(
+                pool.map(
+                    lambda options: vcs.compile_shader(path, profile, options, code=source),
+                    variants,
+                )
+            )
+        (fxc / (name + ".vcs")).write_bytes(vcs.pack(programs, source))
+        print(f"{name}: {len(programs)} variants", flush=True)
+
+
+def compiler_environment(vsdevcmd):
+    env_output = subprocess.check_output(
+        f'call "{vsdevcmd}" -arch=x64 -host_arch=x64 >nul && set',
+        shell=True,
+        text=True,
+        errors="replace",
+    )
+    env = {
+        k.upper(): v
+        for k, v in (
+            line.split("=", 1)
+            for line in env_output.splitlines()
+            if "=" in line and not line.startswith("=")
+        )
+    }
+    compiler = shutil.which("cl.exe", path=env["PATH"])
+    if not compiler:
+        raise SystemExit("VsDevCmd did not configure an x64 C++ compiler")
+    return compiler, env
+
+
+def compile_library(sdk, vsdevcmd, native, build, *, source=NATIVE):
+    compiler, env = compiler_environment(vsdevcmd)
+    defines = "WIN32 _WINDOWS _WIN64 COMPILER_MSVC COMPILER_MSVC64 NDEBUG GAME_SHADER_DLL".split()
+    support = build / "support"
+    support.mkdir(exist_ok=True)
+    units = [
+        sdk / group / (name + ".cpp")
+        for group, names in (
+            ("mathlib", "vmatrix mathlib_base color_conversion sse sseconst 3dnow vector"),
+            (
+                "tier1",
+                "convar interface strtools characterset tier1 utlbuffer byteswap utlsymbol utlbinaryblock strtools_unicode utlstring",
+            ),
+        )
+        for name in names.split()
+    ]
+    subprocess.run(
+        [
+            compiler,
+            "/nologo",
+            "/c",
+            "/O2",
+            "/MT",
+            "/Gy",
+            "/EHsc",
+            "/std:c++17",
+            *["/D" + d for d in defines[:-1] + ["MATHLIB_LIB", "TIER1_STATIC_LIB"]],
+            *[
+                "/I" + str(sdk / d)
+                for d in ("public", "public/tier0", "public/tier1", "public/mathlib", "common")
+            ],
+            *map(str, units),
+        ],
+        cwd=support,
+        env=env,
+        check=True,
+    )
+    subprocess.run(
+        [
+            shutil.which("lib.exe", path=env["PATH"]),
+            "/nologo",
+            "/OUT:valve_support.lib",
+            *[u.stem + ".obj" for u in units],
+        ],
+        cwd=support,
+        env=env,
+        check=True,
+    )
+    subprocess.run(
+        [
+            compiler,
+            "/nologo",
+            "/LD",
+            "/O2",
+            "/MT",
+            "/EHsc",
+            "/utf-8",
+            "/std:c++17",
+            *["/D" + d for d in defines],
+            *["/I" + str(sdk / d) for d in ("public", "public/tier0", "public/tier1", "common")],
+            str(source / "lil_model.cpp"),
+            str(source / "registry.cpp"),
+            "/link",
+            "/OUT:" + str(native / "game_shader_dx9.dll"),
+            str(support / "valve_support.lib"),
+            "/LIBPATH:" + str(sdk / "lib/public/x64"),
+            "shaderlib.lib",
+            "tier0.lib",
+            "vstdlib.lib",
+            "tier2.lib",
+            "user32.lib",
+            "advapi32.lib",
+            "/INCREMENTAL:NO",
+            "/OPT:REF",
+            "/OPT:ICF",
+        ],
+        cwd=build,
+        env=env,
+        check=True,
+    )
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--game", type=Path, help="GarrysMod root (default LILSOURCE_GAME or an ancestor)"
+    )
+    parser.add_argument(
+        "--sdk", type=Path, default=os.environ.get("LILSOURCE_SDK"), help="Valve SDK src directory"
+    )
+    parser.add_argument("--vsdevcmd", type=Path, default=VSDEVCMD)
+    parser.add_argument("--out", type=Path, default=PAYLOAD, help="Output tree (default payload)")
+    args = parser.parse_args()
+    game = game_root(args.game)
+    sdk = (args.sdk or game / "artifacts/gf2_native/valve-sdk/src").resolve()
+    out = args.out.resolve()
+    if out == game:
+        parser.error("Build into a staging directory, not the running game")
+    for path in (
+        args.vsdevcmd,
+        sdk / "lib/public/x64/shaderlib.lib",
+        game / "bin/win64/d3dcompiler_47.dll",
+    ):
+        if not path.is_file():
+            parser.error(f"Missing build dependency: {path}")
+    fxc = out / "garrysmod/shaders/fxc"
+    native = out / "bin/win64"
+    materials = out / "garrysmod/materials/lilsource"
+    for folder in (native, fxc, BUILD):
+        folder.mkdir(parents=True, exist_ok=True)
+    validate_release(parameters())
+    compile_programs(game, sdk, fxc)
+    compile_library(sdk, args.vsdevcmd.resolve(), native, BUILD)
+    write_demo(materials)
+    for name in (
+        "demo.vmt",
+        "surface_demo.vmt",
+        "layers_demo.vmt",
+        "style_demo.vmt",
+        "joint_demo.vmt",
+        "multi_demo.vmt",
+        "coverage_demo.vmt",
+        "prepass_demo.vmt",
+    ):
+        shutil.copyfile(MATERIALS / name, materials / name)
+    print(f"Built Gmod-lilToon at {out}")
+
+
+if __name__ == "__main__":
+    main()

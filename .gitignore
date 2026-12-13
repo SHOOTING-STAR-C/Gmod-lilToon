@@ -1,0 +1,26 @@
+# Generated build products and deployment tree
+/build/
+/payload/
+/docs/internal/
+
+# Python bytecode, test and lint caches
+__pycache__/
+*.py[cod]
+.ruff_cache/
+.pytest_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# Local Python environments
+.venv/
+venv/
+
+# IDE and operating system files
+.vs/
+*.user
+.DS_Store
+Thumbs.db
+
+# Local runtime logs
+*.log
