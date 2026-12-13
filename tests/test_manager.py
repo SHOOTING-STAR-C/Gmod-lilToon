@@ -1,0 +1,211 @@
+"""Exercise the release scripts against a disposable, non-executable game tree."""
+
+import hashlib
+import json
+import os
+import shutil
+import subprocess
+import tempfile
+import unittest
+import zipfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+DIST = ROOT / "build/dist"
+SHELL = os.environ.get("TEST_POWERSHELL", "powershell.exe")
+DLL = "bin/win64/game_shader_dx9.dll"
+PS_TEST = r"""
+$ErrorActionPreference='Stop'
+$dir=$env:FIXTURE
+if (([IO.File]::ReadAllText("$dir/bin/win64/gmod.exe")) -ne 'test marker') {throw 'wrong fixture'}
+function Get-Process {
+    if ($env:FAKE_BUSY -eq '1') { return 'gmod' }
+}
+$options=@{Game=$dir;Action=$env:ACTION}
+if ($env:PREVIEW -eq '1') { $options.CheckOnly=$true }
+if ($env:LOCKED) {
+    $lock=[IO.File]::Open("$dir/$env:LOCKED",'Open','Read','Read')
+}
+try {
+    & $env:ENTRY @options
+    exit $LASTEXITCODE
+} finally { if ($lock) { $lock.Dispose() } }
+"""
+
+
+def digest(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+@unittest.skipUnless(os.name == "nt" and shutil.which(SHELL), "Windows PowerShell required")
+@unittest.skipUnless((DIST / "Gmod-lilToon-setup.zip").is_file(), "Package the core first")
+class ManagerTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory(prefix="lil 管理 ")
+        self.addCleanup(temp.cleanup)
+        self.game = Path(temp.name) / "test game"
+        self.manager = Path(temp.name) / "manager"
+        with zipfile.ZipFile(DIST / "Gmod-lilToon-setup.zip") as z:
+            self.assertIsNone(z.testzip())
+            self.assertEqual(len([n for n in z.namelist() if n.endswith(".cmd")]), 5)
+            z.extractall(self.manager)
+        self.manifest = self.manager / "Gmod-lilToon-core.sha256.json"
+        self.files = json.loads(self.manifest.read_text(encoding="utf8"))
+        self.assertEqual(len(self.files), 24)
+        for name in ["bin/win64/gmod.exe", "garrysmod/gameinfo.txt", "garrysmod/addons/user/x.txt"]:
+            path = self.game / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b"test marker")
+
+    def call_manager(self, action, success=True, **kwargs):
+        env = dict(
+            os.environ,
+            FIXTURE=str(self.game),
+            ENTRY=str(self.manager / "manage.ps1"),
+            ACTION=action,
+            PREVIEW="",
+            FAKE_BUSY="",
+            LOCKED="",
+        )
+        env.update(kwargs)
+        result = subprocess.run(
+            [
+                SHELL,
+                "-NoProfile",
+                "-NonInteractive",
+                "-ExecutionPolicy",
+                "RemoteSigned",
+                "-Command",
+                PS_TEST,
+            ],
+            env=env,
+            capture_output=True,
+            timeout=30,
+        )
+        log = (result.stdout + result.stderr).decode("utf8", errors="replace")
+        self.assertEqual(result.returncode, 0 if success else 1, log)
+        self.assertEqual((self.game / "garrysmod/addons/user/x.txt").read_bytes(), b"test marker")
+        return log
+
+    def check_files(self, enabled, parked=False):
+        for name, sha in self.files.items():
+            for base, present in (
+                (self.game, enabled),
+                (self.game / "artifacts/Gmod-lilToon/disabled", parked),
+            ):
+                path = base / name
+                self.assertEqual(path.exists(), present, name)
+                if present:
+                    self.assertEqual(digest(path), sha)
+
+    def test_release_and_shortcuts(self):
+        for path in (ROOT / "manager").iterdir():
+            if path.suffix in {".cmd", ".ps1", ".md"}:
+                self.assertEqual(path.read_bytes(), (self.manager / path.name).read_bytes(), path)
+        for expected, cmd in zip(
+            ("Install", "Enable", "Disable", "Uninstall", "Status"),
+            sorted(self.manager.glob("*.cmd")),
+            strict=True,
+        ):
+            self.assertIn(f"-Action {expected} -Game", cmd.read_text(encoding="ascii"))
+        status = next(self.manager.glob("05*.cmd"))
+        result = subprocess.run(
+            [os.environ["COMSPEC"], "/d", "/c", "call", str(status), str(self.game)],
+            input=b"\r\n",
+            capture_output=True,
+            timeout=20,
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn(str(self.game), result.stdout.decode("utf8", errors="replace"))
+        self.assertFalse((self.game / "artifacts").exists())
+
+    def test_parked_conflict(self):
+        self.call_manager("Install")
+        self.call_manager("Disable")
+        dll = self.game / DLL
+        dll.write_bytes(b"other shader")
+        self.call_manager("Enable", False)
+        self.assertEqual(dll.read_bytes(), b"other shader")
+        dll.unlink()
+        extra = self.game / "garrysmod/addons/lilsource_core/local-notes.txt"
+        extra.write_text("preserve")
+        self.call_manager("Install")
+        self.check_files(True)
+        self.call_manager("Uninstall")
+        self.assertEqual(extra.read_text(), "preserve")
+
+    def test_lifecycle(self):
+        self.call_manager("Install", PREVIEW="1")
+        self.assertFalse((self.game / "artifacts").exists())
+        self.call_manager("Enable", False)
+        self.call_manager("Install")
+        self.check_files(True)
+        self.call_manager("Install")
+        self.call_manager("Disable")
+        self.check_files(False, True)
+        self.call_manager("Disable")
+        self.call_manager("Enable")
+        self.check_files(True)
+        self.call_manager("Uninstall")
+        self.check_files(False)
+        self.call_manager("Uninstall")
+        self.call_manager("Install")
+        self.call_manager("Disable")
+        self.call_manager("Uninstall")
+        self.check_files(False)
+
+    def test_conflicts_and_rollback(self):
+        self.assertIn("GMod", self.call_manager("Install", False, FAKE_BUSY="1"))
+        dll = self.game / DLL
+        dll.write_bytes(b"foreign")
+        self.call_manager("Install", False)
+        self.call_manager("Uninstall", False)
+        self.assertEqual(dll.read_bytes(), b"foreign")
+        dll.unlink()
+        self.call_manager("Install")
+        locked = "garrysmod/shaders/fxc/lilsrc_surface_ps30.vcs"
+        self.assertIn("已撤销", self.call_manager("Disable", False, LOCKED=locked))
+        self.check_files(True)
+        (self.game / locked).write_bytes(b"edit")
+        self.call_manager("Uninstall", False)
+        self.assertEqual((self.game / locked).read_bytes(), b"edit")
+        self.assertEqual(digest(dll), self.files[DLL])
+
+    def test_unknown_and_corrupt_package(self):
+        changed = dict(self.files)
+        changed["../outside"] = "0" * 64
+        self.manifest.write_text(json.dumps(changed))
+        self.call_manager("Install", False)
+        self.files[DLL] = "0" * 64
+        self.manifest.write_text(json.dumps(self.files))
+        self.call_manager("Install", False)
+        self.check_files(False)
+        self.assertFalse((self.game / "artifacts").exists())
+
+    def test_core_never_reads_or_changes_model_data(self):
+        model = self.game / "garrysmod/addons/user/materials/outfit/top.vmt"
+        files = [
+            model,
+            self.game / "artifacts/Gmod-lilToon/profiles/user.json",
+            self.game / "artifacts/Gmod-lilToon/standby/user/outfit/top.vmt",
+            self.game / "artifacts/lilsource/installed_manifest.json",
+        ]
+        for path in files:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b"external data, deliberately not valid JSON")
+        for action in ("Install", "Status", "Disable", "Enable", "Uninstall", "Install"):
+            self.call_manager(action)
+            self.assertTrue(
+                all(p.read_bytes() == b"external data, deliberately not valid JSON" for p in files)
+            )
+
+    def test_upgrade_via_own_receipt(self):
+        self.call_manager("Install")
+        old = self.game / DLL
+        old.write_bytes(b"old registered core")
+        receipt = self.game / "artifacts/Gmod-lilToon/installed.json"
+        hashes = dict(self.files)
+        hashes[DLL] = digest(old)
+        receipt.write_text(json.dumps(hashes))
+        self.call_manager("Install")
+        self.check_files(True)
