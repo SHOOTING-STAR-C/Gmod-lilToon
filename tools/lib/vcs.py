@@ -75,22 +75,28 @@ def compile_shader(path, profile, defines, *, code=None):
         return cached.read_bytes()
     pairs = [(k.encode(), str(v).encode()) for k, v in defines.items()]
     macros = (Macro * (len(pairs) + 1))(*[Macro(k, v) for k, v in pairs], Macro(None, None))
-    bytecode = C.c_void_p()
-    diagnostic = C.c_void_p()
-    result = fn(
-        code,
-        len(code),
-        str(path).encode(),
-        macros,
-        None,
-        b"main",
-        profile.encode(),
-        1 << 15,
-        0,
-        C.byref(bytecode),
-        C.byref(diagnostic),
-    )
-    message = blob_bytes(diagnostic).decode(errors="replace") if diagnostic else ""
+    # FXC /O3 can keep too many temporaries live in layered ps_3_0 programs.
+    # Retry just register exhaustion at /O1, without changing macros or samplers.
+    for flags in (1 << 15, 0):
+        bytecode = C.c_void_p()
+        diagnostic = C.c_void_p()
+        result = fn(
+            code,
+            len(code),
+            str(path).encode(),
+            macros,
+            None,
+            b"main",
+            profile.encode(),
+            flags,
+            0,
+            C.byref(bytecode),
+            C.byref(diagnostic),
+        )
+        message = blob_bytes(diagnostic).decode(errors="replace") if diagnostic else ""
+        if result >= 0 or not flags or profile != "ps_3_0" or "X4505" not in message:
+            break
+        print(f"{profile}: FXC X4505 at /O3, retrying /O1 for {defines}")
     if result < 0:
         raise RuntimeError(profile + " " + str(defines) + "\n" + message)
     if message:
@@ -107,7 +113,10 @@ def pack(programs, source):
     current = b""
     for i, p in enumerate(programs):
         record = struct.pack("<II", i, len(p)) + p
-        if len(current) + len(record) > 131072:
+        # The GMod loader rejects a raw block exactly 128 KiB long (4b).
+        if len(record) >= 131072:
+            raise ValueError("VCS program record too large")
+        if len(current) + len(record) >= 131072:
             blocks += struct.pack("<I", 0x80000000 | len(current)) + current
             current = b""
         current += record

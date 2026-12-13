@@ -102,6 +102,14 @@ class ShaderContractTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             style_samplers(dict(surface_options(STYLE_START), SLOT_FLOW="s0"))
 
+    def test_vcs_block_boundary(self):
+        programs = [bytes(65528), bytes(65528)]
+        data = vcs.pack(programs, b"boundary")
+        self.assertEqual(struct.unpack_from("<I", data, 48)[0], 0x80010000)
+        self.assertEqual(vcs.unpack(data), dict(enumerate(programs)))
+        with self.assertRaises(ValueError):
+            vcs.pack([bytes(131064)], b"oversize")
+
     def test_multiblock_vcs(self):
         token = 0xFFFF0300
         programs = [struct.pack("<I", token) + bytes([n]) * 65536 for n in range(3)]
