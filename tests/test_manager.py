@@ -18,6 +18,10 @@ PS_TEST = r"""
 $ErrorActionPreference='Stop'
 $dir=$env:FIXTURE
 if (([IO.File]::ReadAllText("$dir/bin/win64/gmod.exe")) -ne 'test marker') {throw 'wrong fixture'}
+function Read-Host {
+    if (!$env:TEST_ANSWER) { throw 'unexpected overwrite prompt' }
+    return $env:TEST_ANSWER
+}
 function Get-Process {
     if ($env:FAKE_BUSY -eq '1') { return 'gmod' }
 }
@@ -66,6 +70,7 @@ class ManagerTests(unittest.TestCase):
             PREVIEW="",
             FAKE_BUSY="",
             LOCKED="",
+            TEST_ANSWER="",
         )
         env.update(kwargs)
         result = subprocess.run(
@@ -99,6 +104,7 @@ class ManagerTests(unittest.TestCase):
                     self.assertEqual(digest(path), sha)
 
     def test_release_and_shortcuts(self):
+        self.assertFalse(any("liltoon_runtime" in key or "lua/liltoon/" in key for key in self.files))
         for path in (ROOT / "manager").iterdir():
             if path.suffix in {".cmd", ".ps1", ".md"}:
                 self.assertEqual(path.read_bytes(), (self.manager / path.name).read_bytes(), path)
@@ -170,6 +176,34 @@ class ManagerTests(unittest.TestCase):
         self.call_manager("Uninstall", False)
         self.assertEqual((self.game / locked).read_bytes(), b"edit")
         self.assertEqual(digest(dll), self.files[DLL])
+
+    def test_modified_files_confirm_cancel_and_cleanup(self):
+        self.call_manager("Install")
+        key = "garrysmod/addons/lilsource_core/lua/autorun/client/lilsource_status.lua"
+        for action in ("Install", "Uninstall"):
+            path = self.game / key
+            path.write_bytes(b"custom")
+            self.call_manager(action, TEST_ANSWER="N")
+            self.assertEqual(path.read_bytes(), b"custom")
+            self.call_manager(action, TEST_ANSWER="Y")
+            self.check_files(action == "Install")
+            store = self.game / "artifacts/Gmod-lilToon"
+            self.assertFalse((store / "history").exists())
+            self.assertFalse(list((store / "transactions").glob("*")))
+
+    def test_missing_and_foreign_conflict(self):
+        dll = self.game / DLL
+        dll.write_bytes(b"foreign")
+        self.call_manager("Install", TEST_ANSWER="N")
+        self.assertEqual(dll.read_bytes(), b"foreign")
+        self.call_manager("Install", TEST_ANSWER="Y")
+        self.check_files(True)
+        dll.unlink()
+        self.call_manager("Install")
+        self.check_files(True)
+        dll.unlink()
+        self.call_manager("Uninstall")
+        self.check_files(False)
 
     def test_unknown_and_corrupt_package(self):
         changed = dict(self.files)

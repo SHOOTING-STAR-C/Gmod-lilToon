@@ -38,6 +38,9 @@ jobs:
       - name: Package release assets
         run: python -B tools/package_core.py
 
+      - name: Test shader installer
+        run: python -B -m unittest discover -s tests -p test_manager.py -v
+
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:

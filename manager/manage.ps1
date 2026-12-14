@@ -35,6 +35,7 @@ $paths = @(
     }
 )
 
+
 function Test-GameRoot([string]$Folder) {
     # Use filesystem APIs here: Join-Path resolves PowerShell drives and throws
     # when Steam has a stale library entry for a drive that is no longer present.
@@ -177,26 +178,47 @@ function Assert-Idle {
 }
 
 function Read-Installation {
-    $active = @($paths | Where-Object { [IO.File]::Exists((Get-SafeFile $root $_)) })
-    $parked = @($paths | Where-Object { [IO.File]::Exists((Get-SafeFile $disabled $_)) })
-    if ($active.Count -and $parked.Count) { throw '启用和停用位置同时有文件。检查 DLL 冲突或中断记录。' }
-    if (!$active.Count -and !$parked.Count) {
-        if ([IO.File]::Exists($receipt)) { throw "存在安装记录但文件缺失，请核对 $store" }
+    $script:migrate = $false
+    $script:changedFiles = @()
+    $locations.Clear()
+    foreach ($key in $paths) {
+        foreach ($folder in @($root,$disabled)) {
+            $path = Get-SafeFile $folder $key
+            if (![IO.File]::Exists($path)) { continue }
+            if ($locations.ContainsKey($key)) { throw "启用和停用目录存在重复组件 $key" }
+            $locations.Add($key,$folder)
+            $current.Add($key,(Get-Digest $path))
+        }
+    }
+    $hasReceipt = [IO.File]::Exists($receipt)
+    if (!$current.Count -and !$hasReceipt) {
         return 'Absent'
     }
-    $base = if ($parked.Count) { $disabled } else { $root }
-    if (($active.Count+$parked.Count) -ne $paths.Count) {
-        throw "组件不完整，或其他着色器占用了公共位置。不会覆盖或移除现有文件。请核对 $root\$dll"
+    $known = if ($hasReceipt) { Read-Hashes $receipt } else { $release }
+    $base = $locations[$dll]
+    if ($hasReceipt -and !$base -and $current.Count) {
+        $base = $locations[@($current.Keys)[0]]
     }
-    $known = if ([IO.File]::Exists($receipt)) { Read-Hashes $receipt }
-             else { $release }
+    if ($hasReceipt -and !$base) { $base = $root }
+    $classic = !$hasReceipt -and $base -and !$locations.ContainsKey("$addon/LICENSE") -and !$locations.ContainsKey("$addon/Gmod-lilToon-version.txt")
     foreach ($key in $paths) {
-        $path = Get-SafeFile $base $key
-        $hash = Get-Digest $path
-        if ($hash -ne $known[$key]) { throw "文件已修改或属于其他版本，操作中止 $path" }
-        $current.Add($key,$hash)
+        if ($classic -and $key -in @("$addon/LICENSE","$addon/Gmod-lilToon-version.txt")) { continue }
+        if (!$locations.ContainsKey($key)) {
+            if ($hasReceipt -or $Action -in 'Install','Update') { continue }
+            throw "核心不完整或冲突 $key"
+        }
+        if (!$base -and $Action -in 'Install','Update') { $base = $locations[$key] }
+        if (!$base -or $locations[$key] -ne $base) { throw "核心位置冲突 $key" }
+        if ($current[$key] -ne $known[$key]) {
+            # Exact pre-manager and pre-integration status scripts.
+            if (!$hasReceipt -and $key -eq "$addon/lua/autorun/client/lilsource_status.lua" -and
+                $current[$key] -in @('0dc41d747783e8533f7578bea93fe6d49650de0e1adb487dd278b4d77c4b8e97','7b5e0bd2c0c987ba25b591099dadc4ee4bbede916816bb4d1733e822e8dd8bec')) { continue }
+            if (!$hasReceipt -and $Action -notin 'Install','Update') { throw "未登记文件 $key" }
+            $script:changedFiles += $key
+        }
     }
-    if ($parked.Count) { return 'Disabled' }
+    $script:migrate = $current.Count -ne $paths.Count
+    if ($base -eq $disabled) { return 'Disabled' }
     return 'Enabled'
 }
 
@@ -252,7 +274,7 @@ function Save-Receipt([string]$File, $Value, [string]$Name, $OldHash) {
 function Invoke-Change {
     $from = if ($state -eq 'Disabled') { $disabled } else { $root }
     $to = if ($goal -eq 'Disabled') { $disabled } else { $root }
-    $replace = $Action -in @('Install','Update') -and ($different -or $Action -eq 'Update')
+    $replace = ($migrate -and $goal -ne 'Absent') -or $Action -in @('Install','Update') -and ($different -or $Action -eq 'Update')
     $retire = $replace -or $goal -eq 'Absent'
     $prior = if ([IO.File]::Exists($receipt)) { Get-Digest $receipt }
     if ($replace) {
@@ -264,9 +286,9 @@ function Invoke-Change {
     }
     Assert-Idle
     if ($state -ne 'Absent' -and ($state -ne $goal -or $replace)) {
-        foreach ($key in $paths) {
+        foreach ($key in @($current.Keys)) {
             $target = if ($retire) { Get-SafeFile $work "before/$key" } else { Get-SafeFile $to $key }
-            Move-Tracked (Get-SafeFile $from $key) $target $current[$key]
+            Move-Tracked (Get-SafeFile $locations[$key] $key) $target $current[$key]
         }
     }
     if ($replace) {
@@ -283,8 +305,8 @@ function Invoke-Change {
     }
     $current.Clear()
     $after = Read-Installation
-    if ($after -ne $goal) { throw '操作后状态核对失败。' }
-    if ($retire -and $state -ne 'Absent') { Write-Host "原版本备份  $work\before" }
+    if ($after -ne $goal -or ($goal -ne "Absent" -and ($migrate -or ($replace -and $changedFiles.Count)))) { throw '操作后状态核对失败。' }
+
 }
 
 try {
@@ -299,13 +321,14 @@ try {
     $store = Join-Path $root 'artifacts/Gmod-lilToon'
     $receipt = Get-SafeFile $store 'installed.json'
     $disabled = Join-Path $store 'disabled'
-    $work = Join-Path $store ("history/" + (Get-Date -Format 'yyyyMMdd-HHmmss-fff') + '-' + [guid]::NewGuid().ToString('N').Substring(0,8))
+    $work = Join-Path $store ("transactions/" + (Get-Date -Format 'yyyyMMdd-HHmmss-fff') + '-' + [guid]::NewGuid().ToString('N').Substring(0,8))
     $dist = if (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'Gmod-lilToon-core.sha256.json')) {
         $PSScriptRoot
     } else { Join-Path $PSScriptRoot '../build/dist' }
     $archive = Join-Path $dist 'Gmod-lilToon-core.zip'
     $manifest = Join-Path $dist 'Gmod-lilToon-core.sha256.json'
     $release = if ([IO.File]::Exists($manifest)) { Read-Hashes $manifest } else { @{} }
+    $locations = @{}
     $current = @{}
     $state = Read-Installation
     $labels = @{ Enabled='已启用'; Disabled='已关闭'; Absent='未安装' }
@@ -313,12 +336,17 @@ try {
     Write-Host "当前状态  $($labels[$state])    已核对 $($current.Count) 个核心文件"
     if ($current.Count) { Write-Host "DLL SHA-256  $($current[$dll])" }
     if ($installedVersion) { Write-Host "安装版本  $installedVersion" }
-    if ($Action -eq 'Update') {
+    if ($changedFiles.Count) {
+        Write-Warning '以下文件已修改或与发行包不匹配'
+        foreach ($key in $changedFiles) { Write-Host (Get-SafeFile $locations[$key] $key) }
+    }
+    $localUpgrade = $migrate -or ($changedFiles.Count -and $installedVersion -eq $packageVersion) -or ($different -and $packageVersion -eq '0.0.0-dev' -and $installedVersion -eq '0.0.0-dev')
+    if ($Action -eq 'Update' -and !$localUpgrade) {
         if ($state -eq 'Absent') { throw '尚未安装核心，请先运行一次“一键安装”。' }
         Assert-Idle
         $latest = Get-LatestRelease
         $latestVersion = [string]$latest.tag_name
-        if ($installedVersion -eq $latestVersion) {
+        if ($installedVersion -eq $latestVersion -and !$changedFiles.Count) {
             Write-Host "已是最新版本  $latestVersion" -ForegroundColor Green
             exit 0
         }
@@ -357,13 +385,24 @@ try {
         'Uninstall' { 'Absent' }
     }
     if ($state -eq 'Absent' -and $Action -in 'Enable','Disable') { throw '尚未安装，请先运行“一键安装”。' }
-    $needsChange = ($Action -eq 'Install' -and $different) -or $Action -eq 'Update'
+    if ($migrate -and $Action -in 'Enable','Disable') { $content = Read-Archive }
+    $needsChange = $migrate -or ($Action -eq 'Install' -and $different) -or $Action -eq 'Update'
     if ($state -eq $goal -and !$needsChange) {
         Write-Host '已处于目标状态，无需修改。'
         exit 0
     }
     Assert-Idle
     if ($CheckOnly) { Write-Host "预检通过，目标状态为 $($labels[$goal])。没有写入游戏目录。"; exit 0 }
+    $overwrite = $migrate -or $Action -in 'Install','Update','Uninstall'
+    if ($changedFiles.Count -and $overwrite) {
+        $verb = if ($goal -eq 'Absent') { '删除' } else { '覆盖' }
+        $answer = Read-Host "将$verb 上面列出的文件，不保留备份。输入 Y 确认，直接回车取消"
+        if ($answer.Trim() -notin 'Y','Yes') {
+            Write-Host '已取消，没有修改游戏文件。'
+            exit 0
+        }
+    }
+    $script:cleanupWork = $true
     $undo = [Collections.Stack]::new()
     try {
         Invoke-Change
@@ -377,7 +416,7 @@ try {
                 [IO.File]::Move($entry[0],$entry[1])
             } catch { $failed = $true; Write-Warning $_.Exception.Message }
         }
-        if ($failed) { throw "回退不完整。请勿启动游戏，核对 $work 和 $disabled。$reason" }
+        if ($failed) { $script:cleanupWork = $false; throw "回退不完整。请勿启动游戏，核对 $work 和 $disabled。$reason" }
         throw "未完成，已撤销本次切换。$reason"
     }
     Write-Host "完成  $($labels[$goal])" -ForegroundColor Green
@@ -386,6 +425,14 @@ try {
     Write-Host "操作停止  $($_.Exception.Message)" -ForegroundColor Red
     exit 1
 } finally {
+    if ((Get-Variable -Name cleanupWork -Scope Script -ErrorAction SilentlyContinue) -and $cleanupWork -and [IO.Directory]::Exists($work)) {
+        try {
+            $leaf = [IO.Path]::GetFileName($work)
+            $safe = [IO.Path]::GetDirectoryName((Get-SafeFile $store "transactions/$leaf/.cleanup"))
+            if ($safe -ne [IO.Path]::GetFullPath($work) -or $leaf -notmatch '^\d{8}-\d{6}-\d{3}-[0-9a-f]{8}$') { throw '临时路径异常' }
+            Remove-Item -LiteralPath $safe -Recurse -Force -ErrorAction Stop
+        } catch { Write-Warning "无法清理本次临时目录 $work" }
+    }
     if ($updateTemp -and [IO.Directory]::Exists($updateTemp)) {
         try {
             $tempPath = [IO.Path]::GetFullPath($updateTemp)

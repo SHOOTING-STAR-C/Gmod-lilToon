@@ -97,7 +97,8 @@ end)
 -- Check once when the client enters a map. Applying the native DLL requires GMod to be closed;
 -- the management script performs the verified download and installation outside the game.
 local function versionParts(value)
-    local major,minor,patch=(value or ""):match("^v?(%d+)%.(%d+)%.(%d+)$")
+    local text=string.Trim(tostring(value or ""))
+    local major,minor,patch=text:match("^v?(%d+)%.(%d+)%.(%d+)$")
     if not major then return nil end
     return tonumber(major),tonumber(minor),tonumber(patch)
 end
@@ -106,7 +107,7 @@ local function isNewerVersion(latest,current)
     local a,b,c=versionParts(latest)
     if not a then return false end
     local x,y,z=versionParts(current)
-    if not x then return true end
+    if not x then return false end
     if a~=x then return a>x end
     if b~=y then return b>y end
     return c>z
