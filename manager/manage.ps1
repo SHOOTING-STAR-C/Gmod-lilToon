@@ -36,8 +36,10 @@ $paths = @(
 )
 
 function Test-GameRoot([string]$Folder) {
-    return $Folder -and [IO.File]::Exists((Join-Path $Folder 'bin/win64/gmod.exe')) -and
-        [IO.File]::Exists((Join-Path $Folder 'garrysmod/gameinfo.txt'))
+    # Use filesystem APIs here: Join-Path resolves PowerShell drives and throws
+    # when Steam has a stale library entry for a drive that is no longer present.
+    return $Folder -and [IO.File]::Exists([IO.Path]::Combine($Folder, 'bin/win64/gmod.exe')) -and
+        [IO.File]::Exists([IO.Path]::Combine($Folder, 'garrysmod/gameinfo.txt'))
 }
 
 function Find-GameRoot {
@@ -53,14 +55,14 @@ function Find-GameRoot {
     $games = @()
     if ($steam) {
         $libs = @($steam)
-        $vdf = Join-Path $steam 'steamapps/libraryfolders.vdf'
-        if (Test-Path -LiteralPath $vdf) {
+        $vdf = [IO.Path]::Combine($steam, 'steamapps/libraryfolders.vdf')
+        if ([IO.File]::Exists($vdf)) {
             foreach ($line in [IO.File]::ReadLines($vdf)) {
                 if ($line -match '^\s*"path"\s*"([^"]+)"') { $libs += $Matches[1].Replace('\\','\') }
             }
         }
         $games = @($libs | ForEach-Object {
-            $folder = Join-Path $_ 'steamapps/common/GarrysMod'
+            $folder = [IO.Path]::Combine($_, 'steamapps/common/GarrysMod')
             if (Test-GameRoot $folder) { (Get-Item -LiteralPath $folder).FullName }
         } | Sort-Object -Unique)
     }
