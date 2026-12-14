@@ -34,7 +34,11 @@ def package_manager(archive, version_file):
     )
     source.append((version_file, version_file.name))
     author_docs = "材质开发文档/"
-    source.append((ROOT / "docs/model-author.md", author_docs + "README.md"))
+    # The guide moves up one directory in the setup archive.
+    guide = (ROOT / "docs/model-author.md").read_text(encoding="utf8")
+    guide = re.sub(r"\]\(([\w-]+\.md)\)", r"](docs/\1)", guide).encode("utf8")
+    guide_name = author_docs + "README.md"
+    source.append((ROOT / "docs/vmt-fallback.md", author_docs + "vmt-fallback.md"))
     source.extend(
         (file, author_docs + "docs/" + file.relative_to(ROOT / "docs").as_posix())
         for file in sorted((ROOT / "docs").rglob("*"))
@@ -52,10 +56,13 @@ def package_manager(archive, version_file):
     )
     temp = setup.with_suffix(".tmp")
     with zipfile.ZipFile(temp, "w", compression=zipfile.ZIP_DEFLATED) as package:
+        package.writestr(guide_name, guide)
         for file, name in source:
             package.write(file, name)
     with zipfile.ZipFile(temp) as package:
-        if package.testzip() or any(package.read(name) != file.read_bytes() for file, name in source):
+        if package.read(guide_name) != guide or package.testzip() or any(
+            package.read(name) != file.read_bytes() for file, name in source
+        ):
             raise RuntimeError("Manager package verification failed")
     temp.replace(setup)
     setup.with_suffix(".sha256").write_text(

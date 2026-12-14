@@ -1,5 +1,7 @@
 # 安装、切换和恢复
 
+管理器只管理公共着色器。模型在主 VMT 中指定 $fallbackmaterial，缺少着色器时由引擎选择原生材质。更改安装状态后请重启游戏。
+
 [首页](../README.md) · [双击使用说明](../manager/README_使用说明.md) · [开发手册](development.md) · [材质效果索引](effects.md)
 
 ## 选择发布包
@@ -20,7 +22,7 @@
 3. 客户端进入地图时会自动检查一次稳定版。有更新提示时，保存并退出 GMod 及本机服务端，再双击 **06-检查更新**；脚本会自动下载、校验并安装新版。
 4. 打开游戏进入本地地图后输入 `lil_status`。用 `lil_p1_preview` 检查透明和网点裁切。磁盘状态检查只能验证文件，不代表游戏已加载或渲染正确。
 
-开关只管理公共核心。模型在自己的客户端脚本中决定是否使用自定义材质，默认材质应能独立运行。
+开关只管理公共核心。模型包提供两份 VMT，Source 在加载时根据着色器是否可用选择材质。
 
 ## 命令行和目录选择
 
@@ -36,10 +38,10 @@ $game = 'D:/SteamLibrary/steamapps/common/GarrysMod'
 
 | 操作 | 未安装 | 已启用 | 已关闭 |
 |---|---|---|---|
-| `Install` | 安装并启用 | 同版本保持不变，版本不同先备份再替换 | 启用包内版本 |
+| `Install` | 安装并启用 | 同版本保持不变，版本不同时替换 | 启用包内版本 |
 | `Enable` | 提示安装 | 保持 | 恢复暂存版本 |
 | `Disable` | 提示安装 | 暂存并停止加载 | 保持 |
-| `Uninstall` | 保持 | 备份后移除 | 备份后移除 |
+| `Uninstall` | 保持 | 移除 | 移除 |
 | `Update` | 提示先安装 | 自动下载并更新，保留启用状态 | 自动下载并更新，保留关闭状态 |
 | `Status` | 只读检查 | 只读检查 | 只读检查 |
 
@@ -58,22 +60,25 @@ GarrysMod/
     └── addons/lilsource_core/
         ├── lua/autorun/client/lilsource_status.lua
         ├── materials/lilsource/     8 份 VMT 和 8 份 VTF
+        ├── Gmod-lilToon-version.txt
         ├── README_使用说明.md
         └── LICENSE、LICENSE-lilToon.txt、LICENSE-Valve-SDK.txt
 ```
 
 - 独立记录位于游戏目录的 `artifacts/Gmod-lilToon/installed.json`。关闭后文件暂存在同级 `disabled/`，请保留此目录。
-- 版本替换、卸载时旧文件放在 `history/<操作编号>/before/`。卸载后仍保留这些备份。回退到旧版本时，建议使用相应旧管理包执行安装，先核对依赖此版本的材质。不要混用 DLL 与不同版本的 VCS。
+- 安装、更新或卸载遇到修改过的文件时会列出路径。输入 Y 确认覆盖或删除，直接回车取消。成功后不保留备份。
 - 仅使用独立核心清单。没有安装记录时，仅当磁盘文件与当前可信发布包完全一致才可识别。旧版升级前可使用相同版本的管理包关闭再打开一次，生成独立记录。
 - 遇到陌生 DLL、核心文件缺失、散列不符、路径联接或两个位置同时有文件时会停止。操作过程中若抛出异常，按反向顺序撤销已完成的移动。断电、强制结束或回退失败可能需要人工核对，先保留整个管理记录目录。
 
-## 模型自行选择材质
+## 模型接入和更新
 
-将 Source VMT 保留在模型原生路径。模型客户端 Lua 可先用 `file.Exists("materials/lilsource/demo.vmt", "GAME")` 检查示例文件，再检查 `Material("lilsource/demo")` 的 `IsError()` 和 `GetShader()`。确认返回 `Gmod-lilToon` 后，再加载模型独立路径下的扩展材质。示例缺失、着色器未注册或模型资源不完整时沿用 Source。不要要求管理器识别模型名、交换 VMT 或运行模型脚本。模型适配需自行测试全部皮肤、第一人称、掉落物、预览和其他插件的材质覆盖。
+将增强 VMT 放到 MDL 已引用的位置，用 `$fallbackmaterial` 指向另一条路径下的完整原生 VMT。玩家不需要安装额外的材质切换模块，模型也无需登记、逐帧换材质或借用默认皮肤。见[两份 VMT 示例](vmt-fallback.md#最小可回退示例)。
+
+公共包可以服务多个模型。相同材质组合可直接复用，复杂组合可能依赖特定构建。升级会替换整套公共核心，管理器不会合并两个发行包。更新前确认新包包含所需的材质组合并保留上一个可用包。若出现 `PS32 profile missing`，按[多模型构建说明](vmt-fallback.md#公共包维护者如何合并模型)处理。
 
 ## 打包
 
-开发者先按[开发手册](development.md)完成构建，再运行 `python -B tools/package_core.py`。输出目录为 `build/dist/`。发布前请验证管理包与核心文件的校验值，并保留三份许可文本：项目自有代码使用 MIT；lilToon 与 Valve SDK 继续适用各自许可。
+打包工具只收集已构建的文件。开发者先按[开发手册](development.md)完成构建，再运行 `python -B tools/package_core.py`。输出目录为 `build/dist/`。发布前请验证管理包与核心文件的校验值，并保留三份许可文本：项目自有代码使用 MIT；lilToon 与 Valve SDK 继续适用各自许可。
 
 ## 常见现象
 

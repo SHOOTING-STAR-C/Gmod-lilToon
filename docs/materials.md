@@ -8,6 +8,8 @@
 
 ## 让新模型使用 Gmod-lilToon
 
+先查[哪些改动需要重新编译](vmt-fallback.md#哪些改动需要重新编译)。以下示例假定核心已安装。兼容未安装核心的玩家时，请补上[原生回退文件和引用](vmt-fallback.md#最小可回退示例)。更换数值后如出现 `PS32 profile missing`，当前组合已退到基础光照，需核对构建输入。此警告与采样器不足分开处理。
+
 1. 客户端先安装[公共组件](deployment.md)。在控制台运行 `lil_status`，确认示例材质识别成功。
 2. 在自己的 addon 内，按模型的材质搜索路径创建 VMT。例如模型使用 `models/example/coat` 时，文件放在 `materials/models/example/coat.vmt`。
 3. 下例需要同目录的 `coat_base.vtf` 与 `coat_normal.vtf`。没有法线图时删掉 `$bumpmap` 和 `$bumpscale` 两行。VMT 内使用相对于 `materials/` 的路径，不带扩展名。
