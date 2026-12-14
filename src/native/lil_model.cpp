@@ -10,6 +10,7 @@ BEGIN_SHADER(GmodLilToon, "Three toon shadow bands, dual MatCap, reflection, rim
 BEGIN_SHADER_PARAMS
 #include "parameters.inc"
 END_SHADER_PARAMS
+#include "pixel_block.h"
 #include "packed_inputs.inc"
 #include "surface_state.inc"
 #include "style_inputs.inc"
@@ -23,7 +24,10 @@ SHADER_INIT_PARAMS() {
     SET_FLAGS2(MATERIAL_VAR2_NEEDS_TANGENT_SPACES);
 }
 SHADER_FALLBACK {
-    return g_pHardwareConfig->GetDXSupportLevel() < 95 ? "VertexLitGeneric" : 0;
+    if (g_pHardwareConfig->GetDXSupportLevel() < 95 || g_pHardwareConfig->NumPixelShaderConstants() < 32 ||
+        g_pHardwareConfig->NumVertexShaderConstants() < 236)
+        return "VertexLitGeneric";
+    return nullptr;
 }
 SHADER_INIT {
     bool rawBC = params[UNITYBC]->GetIntValue() != 0;
@@ -242,6 +246,7 @@ SHADER_DRAW {
         }
         DYNAMIC_STATE {
             pShaderAPI->SetDefaultState();
+            PixelBlock pixels{};
             BindTexture(SHADER_SAMPLER0, BASETEXTURE, FRAME);
             if (first)
                 BindTexture(SHADER_SAMPLER1, BUMPMAP);
@@ -286,7 +291,7 @@ SHADER_DRAW {
                 }
             }
             if (style.selected()) {
-                uploadStyle(pShaderAPI, params, fields, style, cap, cap2);
+                uploadStyle(&pixels, params, fields, style, cap, cap2);
                 for (int j = 0; j < 9; ++j)
                     if (style.active[j])
                         BindTexture(static_cast<Sampler_t>(style.slot(j)), style.ids[j]);
@@ -338,7 +343,7 @@ SHADER_DRAW {
                                   EMISSION2NDBLENDMODE, EMISSION2NDBLEND, EMISSION2NDBLINK,
                                   EMISSION2NDFLUORESCENCE, EMISSION2NDMAINSTRENGTH, EMISSION2NDBLENDMASKUV,
                                   EMISSION2NDBLENDMASK_SCROLLROTATE);
-                pShaderAPI->SetPixelShaderConstant(32, &data.rows[0][0], 25);
+                pixels.SetPixelShaderConstant(32, &data.rows[0][0], 25);
             }
             // c64..c127 match the declarations in src/shaders/surface_ps30.hlsl.
             auto set = [&](int reg, float x, float y, float z, float w) {
@@ -349,7 +354,7 @@ SHADER_DRAW {
                     v[0] = maskFields->bias;
                 if (reg == 112 && faces)
                     v[2] = faces->bias;
-                pShaderAPI->SetPixelShaderConstant(reg, v);
+                pixels.SetPixelShaderConstant(reg, v);
             };
             auto f = [&](int index) { return params[index]->GetFloatValue(); };
             float color[4] = {1, 1, 1, 1};
@@ -361,20 +366,20 @@ SHADER_DRAW {
             params[MAINCOLOR]->GetVecValue(linearTint, 4);
             for (int i = 0; i < 4; ++i)
                 color[i] *= linearTint[i];
-            pShaderAPI->SetPixelShaderConstant(64, color);
+            pixels.SetPixelShaderConstant(64, color);
             params[SHADOWCOLOR]->GetVecValue(color, 3);
             fields.tint(65, color);
-            pShaderAPI->SetPixelShaderConstant(65, color);
+            pixels.SetPixelShaderConstant(65, color);
             params[SHADOW2NDCOLOR]->GetVecValue(color, 4);
             fields.tint(66, color);
-            pShaderAPI->SetPixelShaderConstant(66, color);
+            pixels.SetPixelShaderConstant(66, color);
             set(67, f(SHADOWBORDER), f(SHADOWBLUR), f(SHADOW2NDBORDER), f(SHADOW2NDBLUR));
             if (cap || cap2 || reflection || glitter || edges) {
                 set(68, f(MATCAPBLEND), f(MATCAPMAINSTRENGTH), f(MATCAPENABLELIGHTING),
                     params[MATCAPBLENDMODE]->GetIntValue());
                 pShaderAPI->GetWorldSpaceCameraPosition(color);
-                pShaderAPI->SetPixelShaderConstant(69, color);
-                float view[16];
+                pixels.SetPixelShaderConstant(69, color);
+                float view[16] = {};
                 pShaderAPI->GetMatrix(MATERIAL_VIEW, view);
                 set(70, view[0], view[4], view[8], 0);
                 set(71, view[1], view[5], view[9], 0);
@@ -382,21 +387,21 @@ SHADER_DRAW {
             set(72, f(BUMPSCALE), f(SHADOWSTRENGTH), f(MATCAPZROTCANCEL), f(MATCAPSHADOWMASK));
             set(73, f(MONOCHROMELIGHTING), f(ASUNLIT), f(LOWLIGHTLIFT), splitCube ? f(REFLECTIONCUBERANGE) : 0);
             auto vector = [&](int reg, int id) {
-                float value[4];
+                float value[4] = {};
                 params[id]->GetVecValue(value, 4);
                 if (reg == 117)
                     fields.tint(reg, value);
-                pShaderAPI->SetPixelShaderConstant(reg, value);
+                pixels.SetPixelShaderConstant(reg, value);
             };
             if (extended) {
-                pShaderAPI->SetPixelShaderConstant(74, hsvg);
+                pixels.SetPixelShaderConstant(74, hsvg);
                 set(75, masked ? (float)maskMode : 0, f(ALPHAMASKSCALE), f(ALPHAMASKVALUE), first);
                 vector(76, ALPHAMASKUV);
-                pShaderAPI->SetPixelShaderConstant(77, normalST);
+                pixels.SetPixelShaderConstant(77, normalST);
                 vector(78, BUMP2NDUV);
                 set(79, tone, gradation, f(BUMP2NDSCALE), second);
 
-                uploadMainUV(pShaderAPI, mainST, motion, animated, rawBC, pass,
+                uploadMainUV(pShaderAPI, &pixels, mainST, motion, animated, rawBC, pass,
                              params[BASETEXTURETRANSFORM]->GetMatrixValue().Base(), prepass, false);
             }
             if (cap) {
@@ -467,7 +472,7 @@ SHADER_DRAW {
                 vector(126, MATCAPUV);
             if (cap2)
                 vector(127, MATCAP2NDUV);
-            pShaderAPI->SetPixelShaderStateAmbientLightCube(80);
+            pShaderAPI->SetPixelShaderStateAmbientLightCube(0);
             LightState_t state = {};
             pShaderAPI->GetDX9LightState(&state);
             int extraCount = clamp(state.m_nNumLights - 1, 0, 3);
@@ -516,7 +521,7 @@ SHADER_DRAW {
                                 : layout ? LayerLayout::program(layout, glitter, edges)
                                          : base + (sharedMetal ? 64 + 16 * edges + 8 * glitter
                                                                : 32 * edges + 16 * glitter + 8 * reflection);
-            pShaderAPI->SetPixelShaderIndex(Compact::surfaceIndex(program, effects));
+            pixels.submit(pShaderAPI, Compact::surfaceIndex(program, effects));
         }
         Draw();
     };

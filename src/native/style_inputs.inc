@@ -30,7 +30,7 @@ CharacterStyle::Binding styleBinding(IMaterialVar **params, const SurfaceFields 
     return result;
 }
 
-void uploadStyle(IShaderDynamicAPI *api, IMaterialVar **params, const SurfaceFields &fields,
+void uploadStyle(PixelBlock *api, IMaterialVar **params, const SurfaceFields &fields,
                  const CharacterStyle::Binding &style, bool cap, bool cap2) {
     auto f = [&](int id) { return params[id]->GetFloatValue(); };
     auto on = [&](int j) { return style.flag(j); };
@@ -61,7 +61,7 @@ void uploadStyle(IShaderDynamicAPI *api, IMaterialVar **params, const SurfaceFie
     api->SetPixelShaderConstant(132, &data[0][0], 10);
 }
 
-void uploadMainUV(IShaderDynamicAPI *api, const float *st, const float *motion, bool animated, bool rawBC,
+void uploadMainUV(IShaderDynamicAPI *api, PixelBlock *pixels, const float *st, const float *motion, bool animated, bool rawBC,
                   const SurfacePass &pass, const float *matrix, bool first, bool hull) {
     float mainST[4] = {st[0], rawBC ? -st[1] : st[1], st[2], st[3] + (rawBC ? st[1] : 0)};
     float transform[4] = {1, 0, 0, 0};
@@ -70,5 +70,5 @@ void uploadMainUV(IShaderDynamicAPI *api, const float *st, const float *motion, 
     api->SetVertexShaderConstant(232, mainST);
     api->SetVertexShaderConstant(233, transform);
     if (pass.detail(first, hull))
-        pass.upload(api, mainST, transform, matrix, first, hull);
+        pass.upload(pixels, mainST, transform, matrix, first, hull);
 }

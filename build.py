@@ -23,7 +23,7 @@ from tools.lib.paths import (
 from tools.lib.registration import validate_release
 
 
-def compile_programs(game, sdk, fxc):
+def compile_programs(game, sdk, fxc, samples):
     vcs.configure(game, sdk)
     vertex = SHADERS / "model_vs30.hlsl"
     pixel = SHADERS / "surface_ps30.hlsl"
@@ -50,6 +50,10 @@ def compile_programs(game, sdk, fxc):
                     variants,
                 )
             )
+        if profile == "ps_3_0":
+            from tools.lib.ps32 import compact
+            (BUILD / "reference_ps30.vcs").write_bytes(vcs.pack(programs, source))
+            programs = compact(programs, BUILD / "ps32_plans.inc", samples)
         (fxc / (name + ".vcs")).write_bytes(vcs.pack(programs, source))
         print(f"{name}: {len(programs)} variants", flush=True)
 
@@ -135,6 +139,7 @@ def compile_library(sdk, vsdevcmd, native, build, *, source=NATIVE):
             "/std:c++17",
             *["/D" + d for d in defines],
             *["/I" + str(sdk / d) for d in ("public", "public/tier0", "public/tier1", "common")],
+            "/I" + str(BUILD),
             str(source / "lil_model.cpp"),
             str(source / "registry.cpp"),
             "/link",
@@ -167,6 +172,8 @@ def main():
     )
     parser.add_argument("--vsdevcmd", type=Path, default=VSDEVCMD)
     parser.add_argument("--out", type=Path, default=PAYLOAD, help="Output tree (default payload)")
+    parser.add_argument("--materials", action="append", type=Path, default=[],
+                        help="Add VMT profiles for the 32-register GMod client (repeatable)")
     args = parser.parse_args()
     if args.vsdevcmd is None:
         parser.error("Set VSDEVCMD or pass --vsdevcmd with the path to VsDevCmd.bat")
@@ -192,7 +199,9 @@ def main():
     for folder in (native, fxc, BUILD):
         folder.mkdir(parents=True, exist_ok=True)
     validate_release(parameters())
-    compile_programs(game, sdk, fxc)
+    from tools.lib.profile_rows import profiles
+    samples = profiles(*compiler_environment(args.vsdevcmd), BUILD, args.materials)
+    compile_programs(game, sdk, fxc, samples)
     compile_library(sdk, args.vsdevcmd, native, BUILD)
     write_demo(materials)
     for name in (

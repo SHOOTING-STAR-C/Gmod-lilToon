@@ -40,6 +40,7 @@ if (params[USEOUTLINE]->GetIntValue() && params[OUTLINEWIDTH]->GetFloatValue() >
     }
     DYNAMIC_STATE {
         pShaderAPI->SetDefaultState();
+        PixelBlock pixels{};
         auto f = [&](int id) { return params[id]->GetFloatValue(); };
         if (transparent || cutout)
             BindTexture(SHADER_SAMPLER0, BASETEXTURE, FRAME);
@@ -60,7 +61,7 @@ if (params[USEOUTLINE]->GetIntValue() && params[OUTLINEWIDTH]->GetFloatValue() >
         pShaderAPI->SetVertexShaderConstant(234, geometry);
         pShaderAPI->SetVertexShaderConstant(235, eye);
         pShaderAPI->SetVertexShaderConstant(48, params[BASETEXTURETRANSFORM]->GetMatrixValue().Base(), 2);
-        uploadMainUV(pShaderAPI, mainST, motion, animated, rawBC, pass,
+        uploadMainUV(pShaderAPI, &pixels, mainST, motion, animated, rawBC, pass,
                      params[BASETEXTURETRANSFORM]->GetMatrixValue().Base(), false, true);
         float tint[4] = {1, 1, 1, 1}, mainColor[4];
         ComputeModulationColor(tint);
@@ -71,11 +72,11 @@ if (params[USEOUTLINE]->GetIntValue() && params[OUTLINEWIDTH]->GetFloatValue() >
         float options[4] = {f(OUTLINEENABLELIGHTING), float(transparent || cutout),
                             float(transparent && params[PREMULTIPLY]->GetIntValue()), tint[3] * mainColor[3]};
         float alpha[4] = {masked ? float(maskMode) : 0, f(ALPHAMASKSCALE), f(ALPHAMASKVALUE), 0};
-        pShaderAPI->SetPixelShaderConstant(132, ink);
-        pShaderAPI->SetPixelShaderConstant(133, options);
-        pShaderAPI->SetPixelShaderConstant(134, alpha);
-        pShaderAPI->SetPixelShaderConstant(135, transform);
-        pShaderAPI->SetPixelShaderStateAmbientLightCube(80);
+        pixels.SetPixelShaderConstant(132, ink);
+        pixels.SetPixelShaderConstant(133, options);
+        pixels.SetPixelShaderConstant(134, alpha);
+        pixels.SetPixelShaderConstant(135, transform);
+        pShaderAPI->SetPixelShaderStateAmbientLightCube(0);
         LightState_t lights = {};
         pShaderAPI->GetDX9LightState(&lights);
         float sun[4] = {0, 0, 1, 0}, color[4] = {};
@@ -90,11 +91,11 @@ if (params[USEOUTLINE]->GetIntValue() && params[OUTLINEWIDTH]->GetFloatValue() >
             sun[3] = local;
         }
         float limits[4] = {f(LIGHTMINLIMIT), f(LIGHTMAXLIMIT), 0, 0};
-        pShaderAPI->SetPixelShaderConstant(86, sun);
+        pixels.SetPixelShaderConstant(86, sun);
         fields.adjust(87, color);
-        pShaderAPI->SetPixelShaderConstant(87, color);
+        pixels.SetPixelShaderConstant(87, color);
         fields.adjust(112, limits);
-        pShaderAPI->SetPixelShaderConstant(112, limits);
+        pixels.SetPixelShaderConstant(112, limits);
         pShaderAPI->SetVertexShaderIndex(CharacterStyle::OutlineVS + 2 * (pShaderAPI->GetCurrentNumBones() > 0) +
                                          (vertexCompression == VERTEX_COMPRESSION_ON));
         if (pack.extended) {
@@ -119,10 +120,10 @@ if (params[USEOUTLINE]->GetIntValue() && params[OUTLINEWIDTH]->GetFloatValue() >
                     data[6][j] = view[4 * j + 1];
                 }
             }
-            pShaderAPI->SetPixelShaderConstant(136, &data[0][0], 7);
+            pixels.SetPixelShaderConstant(136, &data[0][0], 7);
         }
         const int program = pack.extended ? Compact::OutlineExtended : CharacterStyle::OutlinePS;
-        pShaderAPI->SetPixelShaderIndex(Compact::surfaceIndex(program, pass.detail(false, true)));
+        pixels.submit(pShaderAPI, Compact::surfaceIndex(program, pass.detail(false, true)));
     }
     Draw();
 }

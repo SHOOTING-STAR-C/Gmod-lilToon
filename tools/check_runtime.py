@@ -11,6 +11,7 @@ from lib.paths import BUILD as build
 from lib.paths import PAYLOAD, ROOT, game_root
 from lib.registration import validate_release, verify
 from lib.vcs import unpack
+from lib.ps32 import ALLOWED, inspect
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument(
@@ -53,8 +54,12 @@ for name, size, token in (
     path = "garrysmod/shaders/fxc/lilsrc_" + name + ".vcs"
     b = (runtime / path).read_bytes()
     assert digest(runtime / path) == digest(payload / path)
-    unpack(b, count=size, token=token)
-    report["programs"][name] = size
+    entries = unpack(b, count=size if name == "model_vs30" else None, token=token)
+    if name == "surface_ps30":
+        assert len(entries) >= size
+        for index, code in entries.items():
+            assert inspect(code)[0] <= ALLOWED, index
+    report["programs"][name] = len(entries)
 print(json.dumps(report))
 receipt = (
     "installed_check.json"

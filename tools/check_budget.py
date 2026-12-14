@@ -21,6 +21,7 @@ from lib.contract import (
 )
 from lib.paths import BUILD, PAYLOAD, game_root
 from lib.vcs import blob_bytes, unpack
+from lib.ps32 import ALLOWED, inspect
 
 
 def disassemble(fn, code):
@@ -43,34 +44,31 @@ def main():
     fn.argtypes = [c.c_void_p, c.c_size_t, c.c_uint, c.c_char_p, c.POINTER(c.c_void_p)]
     fn.restype = c.c_long
     path = args.payload / "garrysmod/shaders/fxc/lilsrc_surface_ps30.vcs"
-    programs = unpack(path.read_bytes(), count=PS_COUNT, token=0xFFFF0300)
+    programs = unpack(path.read_bytes(), token=0xFFFF0300)
+    if len(programs) < PS_COUNT:
+        raise ValueError("Missing PS32 variants")
     stats = []
     for index, code in programs.items():
         asm = disassemble(fn, code)
-        # CTAB lists application bindings. Compiler-local "def cN" literals are private.
-        constants = re.findall(r"^//\s+(\w+)\s+c(\d+)\s+(\d+)\s*$", asm, re.M)
-        if not constants:
-            raise ValueError(f"PS {index} has no constant binding table")
-        for name, start, size in constants:
-            if int(start) < 32 or int(start) + int(size) > 224:
-                raise ValueError(f"PS {index} unsafe constant {name} at c{start}, size {size}")
+        if not inspect(code)[0] <= ALLOWED:
+            raise ValueError(f"PS {index} exceeds the engine cache")
         used = [int(i) for i in re.findall(r"dcl_\w+ s(\d+)", asm)]
         if len(used) != len(set(used)) or any(i >= 16 for i in used):
             raise ValueError(f"PS {index} sampler overflow: {used}")
         table = {}
         base = index - P1_OFFSET if index >= P1_START else index
         fetches = len(re.findall(r"\btexld", asm))
-        if index >= P1_START:
+        if P1_START <= index < PS_COUNT:
             old = stats[base]
             if sorted(used) != old["samplers"] or fetches > old["texture_instructions"]:
                 raise ValueError(
                     f"Coverage PS {index} adds texture instructions or changes samplers vs {base}"
                 )
-        if base >= STYLE_START and base != OUTLINE_EXT:
+        if index < PS_COUNT and base >= STYLE_START and base != OUTLINE_EXT:
             table = style_samplers(surface_options(index))
             if set(used) != set(table):
                 raise ValueError(f"PS {index} compiled {used}, expected {table}")
-        if base in (PS_OUTLINE, OUTLINE_EXT) and sorted(used) != [0, 1, 2]:
+        if index < PS_COUNT and base in (PS_OUTLINE, OUTLINE_EXT) and sorted(used) != [0, 1, 2]:
             raise ValueError("Unexpected hull sampler bindings")
         match = re.search(r"approximately (\d+) instruction", asm)
         stats.append(

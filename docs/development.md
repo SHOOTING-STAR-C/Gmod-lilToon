@@ -2,13 +2,15 @@
 
 [首页](../README.md) · [渲染架构](architecture.md) · [材质指南](materials.md) · [部署](deployment.md)
 
-## 接入共享材质运行时
+## 新模型如何复用核心
 
-模型插件作者请先阅读[共享材质运行时开发指南](material-runtime.md)。其中包含独立 Win64 模块的构建安装、模型路径清单、客户端请求、队列时序、原生回退和验收步骤。核心着色器可以单独构建。
+先查[新模型接入、原生 VMT 回退和多模型构建](vmt-fallback.md)。公共源码无模型依赖。运行时只有一套 DLL 和 VCS，可以覆盖多个模型。发行版能否完整表现某个材质，要看该程序的固定常量是否匹配。
+
+默认 `python -B build.py` 和当前发布工作流只使用内置示例与基础组合。重复传入 `--materials` 才会额外采集指定目录，所有输入都需在同一次构建中列出。发布前记录各目录、VMT 版本、输出摘要和实测范围。安装器只替换整套核心，没有追加材质组合的功能。
 
 ## 搭建环境
 
-使用 Windows x64、Python 3.11 或更新版本、MSVC x64 C++ 工具、Windows SDK、Valve Source SDK 源码和 GMod。示例纹理生成需要 Pillow。构建不读取模型、Unity 或 Blender 工程。
+使用 Windows x64、Python 3.11 或更新版本、MSVC x64 C++ 工具、Windows SDK、Valve Source SDK 源码和 GMod。示例纹理生成需要 Pillow。可选输入只需导出的 VMT。公共构建无需 MDL、Unity 或 Blender 工程。
 
 ```powershell
 python -m venv .venv
@@ -29,14 +31,18 @@ $env:VSDEVCMD = 'C:/Path/To/VisualStudio/Common7/Tools/VsDevCmd.bat'
 ## 构建与检查
 
 ```powershell
+$env:LILSOURCE_PAYLOAD = Join-Path $PWD 'build/verify/payload'
+python -B build.py
+python -B tools/check_runtime.py
+python -B tools/check_budget.py
 python -B -m unittest discover -s tests -v
-python -B build.py --out build/verify/payload
-python -B tools/check_runtime.py --payload build/verify/payload
 ```
 
-[build.py](../build.py) 调用游戏自带的 `d3dcompiler_47.dll` 编译 HLSL，打包 12 份顶点与 926 份像素程序。再编译 SDK 支持代码，链接原生 DLL，生成通用示例材质需要的八张纹理。默认输出 `payload/`，可用环境变量 `LILSOURCE_PAYLOAD` 或 `--out` 指定其他位置。中间文件留在 `build/`，程序缓存位于 `build/program_cache/`。
+[build.py](../build.py) 调用游戏自带的 `d3dcompiler_47.dll` 编译 HLSL，生成 12 份顶点程序与 926 种逻辑像素程序。PS32 链接后，像素 VCS 可能有额外的参数变体。再编译 SDK 支持代码，链接原生 DLL，生成通用示例材质需要的八张纹理。默认输出 `payload/`，可用环境变量 `LILSOURCE_PAYLOAD` 或 `--out` 指定其他位置。中间文件留在 `build/`，程序缓存位于 `build/program_cache/`。
 
 [原生检查](../tools/check_runtime.py) 在独立 Python 进程中加载 DLL，核对接口、参数总数、全部名称及顺序、自定义参数类型和默认值、程序数量和 SM3 标记。默认产生 `build/library_check.json`，临时目录产生 `build/staging_check.json`。使用 `--installed` 时检查实际游戏目录并写入 `build/installed_check.json`。该命令不启动游戏，也无法确认地图内最终成像。
+
+构建日志的 `authored VMTs` 包含内置示例，`logical programs` 表示逻辑组合数。`build/ps32_plans.inc` 参与 DLL 编译，必须与对应的像素 VCS 配套。`tests/test_ps32.py` 核对寄存器、固定值和指令映射。多个构建共用 `build/`，请在下次构建前完成本批测试与打包。`--out` 仅改变构建输出，使用独立目录时需同步指定检查和打包的 `LILSOURCE_PAYLOAD`。示例使用当前 PowerShell 会话的环境变量，另开会话即可恢复默认路径。
 
 ## 验证参数容量
 
@@ -64,7 +70,7 @@ python -B -m tools.check_engine --release
 
 在项目根目录运行 `python -B -m tools.check_surface --payload build/verify/payload`。验证默认产物时省略 `--payload`。需要本机 Direct3D 9 HAL、Windows SDK 和 MSVC，无需启动游戏或安装模型。
 
-[检查工具](../tools/check_surface.py) 解包实际 VCS，交给 [DX9 测试](../tests/render_surface.cpp) 创建全部程序，再用 VS 4 和 PS 96、97 和六种多层布局的基础组合绘制合成三角形。读取线性 RGBA8 目标，每通道允许 2 级误差。检查调制、色相、饱和度、明度、伽马、渐变解码、旋转、滚动、遮罩、双法线、压缩解码、受光分阶段混合、贴花、MSDF 和双发光。另测原生分组、闪烁、负速度滚动和贴花边界。测试直接提供常量和采样数据，未覆盖游戏中的材质解析、原生绘制状态、地图光源和帧耗时。
+[检查工具](../tools/check_surface.py) 使用所选目录的顶点 VCS 和本次构建的逻辑像素程序 `build/reference_ps30.vcs`，交给 [DX9 测试](../tests/render_surface.cpp) 创建全部程序，再用 VS 4 和 PS 96、97 和六种多层布局的基础组合绘制合成三角形。读取线性 RGBA8 目标，每通道允许 2 级误差。检查调制、色相、饱和度、明度、伽马、渐变解码、旋转、滚动、遮罩、双法线、压缩解码、受光分阶段混合、贴花、MSDF 和双发光。另测原生分组、闪烁、负速度滚动和贴花边界。测试直接提供常量和采样数据，未覆盖游戏中的材质解析、原生绘制状态、地图光源和帧耗时。
 
 ### 采样器和画面回归
 
@@ -124,17 +130,17 @@ clang-format --dry-run --Werror src/native/lil_model.cpp src/native/registry.cpp
 
 ## 跨材质渲染检查
 
-引擎保留的亮度、雾效等常量跨材质使用。自定义像素程序只使用 c32–c223，禁止把 c30 直接写成白色来修补亮度。每次修改常量布局后，先重新构建，再运行以下检查。
+引擎保留的亮度、雾效等常量跨材质使用。c32–147 是逻辑地址。禁止通过引擎写入 c32 及以上位置，也不要覆盖 c12 和 c29–31。物理分配见[常量分配](vmt-fallback.md)。每次修改常量布局后，先重新构建，再运行以下检查。
 
     python -B tools/check_budget.py
     python -B -m tools.check_surface
     python -B -m tools.check_engine --release
 
-预算检查读取编译后的常量绑定表。最后一项使用临时离线客户端，检查绘制模型前后同一 VGUI 色块的 RGB，并在每次撤销材质覆盖后重新绘制原生模型。检查结果见 build/engine-check/release/255.json 的 vgui_before_after 和 stock。测试色块仅出现在临时客户端。
+预算检查解析发布字节码的外部常量读取和采样器。最后一项使用临时离线客户端，检查绘制模型前后同一 VGUI 色块的 RGB，并在每次撤销材质覆盖后重新绘制原生模型。检查结果见 build/engine-check/release/255.json 的 vgui_before_after 和 stock。测试色块仅出现在临时客户端。
 
 ## 管理器与发布包回归
 
-[管理器](../manager/manage.ps1)只用 Windows PowerShell 5.1 可用的语法和系统类库。五个 CMD 共用一个入口。中文脚本采用 UTF-8 BOM，CMD 只写 ASCII，参数用英文动作名，避免在不同系统代码页下解析失败。
+[管理器](../manager/manage.ps1)只用 Windows PowerShell 5.1 可用的语法和系统类库。六个 CMD 共用一个入口。中文脚本采用 UTF-8 BOM，CMD 只写 ASCII，参数用英文动作名，避免在不同系统代码页下解析失败。
 
 1. 修改核心文件集合时，同步维护 [打包工具](../tools/package_core.py) 的运行清单和管理器的独立路径白名单。路径集合变更还需要显式迁移旧版清单。
 2. 运行打包后再测。管理器测试解压真实管理包，核对入口文件、中文路径、散列、版本更新、重复切换、外部文件冲突、锁定文件回退和模型文件与外部清单隔离。

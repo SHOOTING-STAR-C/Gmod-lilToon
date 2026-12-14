@@ -35,7 +35,8 @@ def main():
     folder.mkdir(parents=True, exist_ok=True)
     fxc = args.payload / "garrysmod/shaders/fxc"
     vs = unpack((fxc / "lilsrc_model_vs30.vcs").read_bytes(), count=VS_COUNT, token=0xFFFE0300)
-    ps = unpack((fxc / "lilsrc_surface_ps30.vcs").read_bytes(), count=PS_COUNT, token=0xFFFF0300)
+    # Synthetic tests set virtual c32..147 directly on D3D9, outside the engine.
+    ps = unpack((BUILD / "reference_ps30.vcs").read_bytes(), count=PS_COUNT, token=0xFFFF0300)
     with (folder / "programs.bin").open("wb") as stream:
         for group in (vs, ps):
             stream.write(struct.pack("<I", len(group)))

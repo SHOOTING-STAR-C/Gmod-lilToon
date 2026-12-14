@@ -147,8 +147,15 @@ class ShaderContractTests(unittest.TestCase):
         for file in NATIVE.iterdir():
             if file.suffix not in (".cpp", ".inc", ".h"):
                 continue
-            for reg in re.findall(r"SetPixelShader(?:Constant|StateAmbientLightCube)\(\s*(\d+)", file.read_text(encoding="utf8")):
-                self.assertIn(int(reg), range(32, 224), file.name)
+            text = file.read_text(encoding="utf8")
+            for reg in re.findall(r"SetPixelShaderStateAmbientLightCube\(\s*(\d+)", text):
+                self.assertEqual(int(reg), 0, file.name)
+            for reg in re.findall(r"pShaderAPI->SetPixelShaderConstant\(\s*(\d+)", text):
+                self.fail(f"Bypassed PS32 staging in {file.name} at c{reg}")
+        block = (NATIVE / "pixel_block.h").read_text()
+        self.assertIn("count <= 22", block)
+        self.assertIn("api->SetPixelShaderConstant(6,", block)
+        self.assertIn("api->SetPixelShaderConstant(13,", block)
 
     def test_shader_names_and_bindings(self):
         source = (NATIVE / "lil_model.cpp").read_text(encoding="utf8")
