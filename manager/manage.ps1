@@ -38,8 +38,13 @@ $paths = @(
 function Test-GameRoot([string]$Folder) {
     # Use filesystem APIs here: Join-Path resolves PowerShell drives and throws
     # when Steam has a stale library entry for a drive that is no longer present.
-    return $Folder -and [IO.File]::Exists([IO.Path]::Combine($Folder, 'bin/win64/gmod.exe')) -and
-        [IO.File]::Exists([IO.Path]::Combine($Folder, 'garrysmod/gameinfo.txt'))
+    if (!$Folder -or ![IO.File]::Exists([IO.Path]::Combine($Folder, 'garrysmod/gameinfo.txt'))) {
+        return $false
+    }
+    foreach ($exe in @('gmod_win64.exe','bin/win64/gmod.exe','bin/win64/gmod_win64.exe')) {
+        if ([IO.File]::Exists([IO.Path]::Combine($Folder, $exe))) { return $true }
+    }
+    return $false
 }
 
 function Find-GameRoot {
