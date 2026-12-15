@@ -95,20 +95,46 @@ function Get-Digest([string]$File) {
     finally { $stream.Dispose(); $sha.Dispose() }
 }
 
-function Read-Hashes([string]$File) {
+function Test-LegacyPath([string]$Key) {
+    # Receipts from older releases may list files this release no longer ships.
+    # Only accept safe relative paths under locations this project manages.
+    if (!$Key -or $Key -cnotmatch '^[A-Za-z0-9_./\-一-鿿]+$' -or
+        $Key.StartsWith('/') -or $Key.Contains('//')) { return $false }
+    foreach ($part in $Key.Split('/')) {
+        if (!$part -or $part -eq '.' -or $part -eq '..') { return $false }
+    }
+    return ($Key -clike "$addon/*") -or ($Key -clike 'garrysmod/shaders/fxc/lilsrc_*.vcs') -or
+        ($Key -clike 'garrysmod/addons/liltoon_material_runtime/*') -or
+        ($Key -clike 'garrysmod/addons/liltoon_runtime/*') -or
+        ($Key -clike 'garrysmod/lua/liltoon/*') -or
+        ($Key -cmatch '^garrysmod/lua/bin/[^/]*liltoon[^/]*$')
+}
+
+function Read-Hashes([string]$File, [switch]$Receipt) {
     $data = [IO.File]::ReadAllText($File) | ConvertFrom-Json
     if ($data.PSObject.Properties['files']) {
         $script:installedVersion = [string]$data.version
         $data = $data.files
     }
     $map = @{}
+    $obsolete = @{}
     foreach ($item in $data.PSObject.Properties) {
-        if ($item.Name -cnotin $paths -or $item.Value -notmatch '^[0-9a-f]{64}$') {
-            throw "清单包含未知路径或无效散列 $File"
+        if ($item.Value -notmatch '^[0-9a-f]{64}$') {
+            throw "清单包含未知路径或无效散列 $($item.Name) $File"
         }
-        $map.Add($item.Name,$item.Value)
+        if ($item.Name -cin $paths) {
+            $map.Add($item.Name,$item.Value)
+        } elseif ($Receipt -and (Test-LegacyPath $item.Name)) {
+            $obsolete.Add($item.Name,$item.Value)
+        } else {
+            throw "清单包含未知路径或无效散列 $($item.Name) $File"
+        }
     }
-    if ($map.Count -ne $paths.Count) { throw "清单不完整 $File" }
+    if ($Receipt) {
+        $script:legacyKnown = $obsolete
+    } elseif ($map.Count -ne $paths.Count) {
+        throw "清单不完整 $File"
+    }
     return $map
 }
 
@@ -172,7 +198,7 @@ function Download-UpdatePayload($Release) {
 }
 
 function Assert-Idle {
-    if (Get-Process -Name gmod,hl2,srcds,gmod_mcore -ErrorAction SilentlyContinue) {
+    if (Get-Process -Name gmod,gmod_win64,hl2,srcds,gmod_mcore -ErrorAction SilentlyContinue) {
         throw '请先保存并完全退出 GMod 和本机服务端。脚本不会关闭游戏。'
     }
 }
@@ -180,6 +206,8 @@ function Assert-Idle {
 function Read-Installation {
     $script:migrate = $false
     $script:changedFiles = @()
+    $script:legacyKeys = @()
+    $script:legacyKnown = @{}
     $locations.Clear()
     foreach ($key in $paths) {
         foreach ($folder in @($root,$disabled)) {
@@ -194,10 +222,25 @@ function Read-Installation {
     if (!$current.Count -and !$hasReceipt) {
         return 'Absent'
     }
-    $known = if ($hasReceipt) { Read-Hashes $receipt } else { $release }
+    $known = if ($hasReceipt) { Read-Hashes $receipt -Receipt } else { $release }
+    if ($hasReceipt) {
+        # Files recorded by an older release but dropped from this one are
+        # verified like current files and then removed by any replacing action.
+        foreach ($key in @($legacyKnown.Keys)) {
+            foreach ($folder in @($root,$disabled)) {
+                $path = Get-SafeFile $folder $key
+                if (![IO.File]::Exists($path)) { continue }
+                if ($locations.ContainsKey($key)) { throw "启用和停用目录存在重复组件 $key" }
+                $locations.Add($key,$folder)
+                $current.Add($key,(Get-Digest $path))
+                if ($current[$key] -ne $legacyKnown[$key]) { $script:changedFiles += $key }
+                $script:legacyKeys += $key
+            }
+        }
+    }
     $base = $locations[$dll]
-    if ($hasReceipt -and !$base -and $current.Count) {
-        $base = $locations[@($current.Keys)[0]]
+    if ($hasReceipt -and !$base) {
+        foreach ($key in $paths) { if ($locations.ContainsKey($key)) { $base = $locations[$key]; break } }
     }
     if ($hasReceipt -and !$base) { $base = $root }
     $classic = !$hasReceipt -and $base -and !$locations.ContainsKey("$addon/LICENSE") -and !$locations.ContainsKey("$addon/Gmod-lilToon-version.txt")
@@ -217,7 +260,8 @@ function Read-Installation {
             $script:changedFiles += $key
         }
     }
-    $script:migrate = $current.Count -ne $paths.Count
+    $present = @($paths | Where-Object { $locations.ContainsKey($_) }).Count
+    $script:migrate = ($present -ne $paths.Count) -or ($legacyKeys.Count -gt 0)
     if ($base -eq $disabled) { return 'Disabled' }
     return 'Enabled'
 }
@@ -272,9 +316,8 @@ function Save-Receipt([string]$File, $Value, [string]$Name, $OldHash) {
 }
 
 function Invoke-Change {
-    $from = if ($state -eq 'Disabled') { $disabled } else { $root }
     $to = if ($goal -eq 'Disabled') { $disabled } else { $root }
-    $replace = ($migrate -and $goal -ne 'Absent') -or $Action -in @('Install','Update') -and ($different -or $Action -eq 'Update')
+    $replace = ($migrate -and $goal -ne 'Absent') -or ($Action -in @('Install','Update') -and ($different -or $Action -eq 'Update'))
     $retire = $replace -or $goal -eq 'Absent'
     $prior = if ([IO.File]::Exists($receipt)) { Get-Digest $receipt }
     if ($replace) {
@@ -333,9 +376,21 @@ try {
     $state = Read-Installation
     $labels = @{ Enabled='已启用'; Disabled='已关闭'; Absent='未安装' }
     $different = @($paths | Where-Object { $current[$_] -ne $release[$_] }).Count -gt 0
-    Write-Host "当前状态  $($labels[$state])    已核对 $($current.Count) 个核心文件"
+    $coreCount = @($paths | Where-Object { $locations.ContainsKey($_) }).Count
+    $installedLabel = if ($state -eq 'Absent') { '未安装' } elseif ($installedVersion) { $installedVersion } else { '未知版本' }
+    $packageLabel = if ($packageVersion) { $packageVersion } else { '未知版本' }
+    Write-Host "当前状态  $($labels[$state])    已核对 $coreCount 个核心文件"
     if ($current.Count) { Write-Host "DLL SHA-256  $($current[$dll])" }
-    if ($installedVersion) { Write-Host "安装版本  $installedVersion" }
+    Write-Host "安装版本  $installedLabel"
+    if ($packageVersion -or [IO.File]::Exists($manifest)) { Write-Host "本地管理包版本  $packageLabel" }
+    if ($Action -eq 'Install') {
+        $same = if ($installedLabel -eq $packageLabel) { '（同版本）' } else { '' }
+        Write-Host "版本变更  $installedLabel -> $packageLabel$same" -ForegroundColor Yellow
+    }
+    if ($legacyKeys.Count) {
+        Write-Warning '以下旧版本遗留文件将在安装、更新或切换时移除'
+        foreach ($key in $legacyKeys) { Write-Host (Get-SafeFile $locations[$key] $key) }
+    }
     if ($changedFiles.Count) {
         Write-Warning '以下文件已修改或与发行包不匹配'
         foreach ($key in $changedFiles) { Write-Host (Get-SafeFile $locations[$key] $key) }
@@ -350,8 +405,11 @@ try {
             Write-Host "已是最新版本  $latestVersion" -ForegroundColor Green
             exit 0
         }
-        $currentLabel = if ($installedVersion) { $installedVersion } else { '未知' }
-        Write-Host "发现可用更新  $currentLabel -> $latestVersion" -ForegroundColor Yellow
+        if ($installedLabel -eq $latestVersion) {
+            Write-Host "将重新安装当前版本  $installedLabel -> $latestVersion" -ForegroundColor Yellow
+        } else {
+            Write-Host "发现可用更新  $installedLabel -> $latestVersion" -ForegroundColor Yellow
+        }
         if ($packageVersion -ne $latestVersion -or !$release.Count -or ![IO.File]::Exists($archive)) {
             Write-Host '正在下载并校验管理包……'
             $dist = Download-UpdatePayload $latest
@@ -361,6 +419,9 @@ try {
             $packageVersion = $latestVersion
             $different = @($paths | Where-Object { $current[$_] -ne $release[$_] }).Count -gt 0
         }
+    } elseif ($Action -eq 'Update') {
+        $same = if ($installedLabel -eq $packageLabel) { '（同版本）' } else { '' }
+        Write-Host "版本变更  $installedLabel -> $packageLabel$same" -ForegroundColor Yellow
     }
     if ($Action -eq 'Status') {
         if (!$release.Count -or ![IO.File]::Exists($archive)) { Write-Warning '没有本地发布包。安装前请先解压完整管理包。' }
@@ -385,7 +446,11 @@ try {
         'Uninstall' { 'Absent' }
     }
     if ($state -eq 'Absent' -and $Action -in 'Enable','Disable') { throw '尚未安装，请先运行“一键安装”。' }
-    if ($migrate -and $Action -in 'Enable','Disable') { $content = Read-Archive }
+    if ($migrate -and $Action -in 'Enable','Disable') {
+        $content = Read-Archive
+        $same = if ($installedLabel -eq $packageLabel) { '（同版本）' } else { '' }
+        Write-Host "版本变更  $installedLabel -> $packageLabel$same" -ForegroundColor Yellow
+    }
     $needsChange = $migrate -or ($Action -eq 'Install' -and $different) -or $Action -eq 'Update'
     if ($state -eq $goal -and !$needsChange) {
         Write-Host '已处于目标状态，无需修改。'

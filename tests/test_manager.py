@@ -259,3 +259,88 @@ class ManagerTests(unittest.TestCase):
         receipt.write_text(json.dumps(hashes))
         self.call_manager("Install")
         self.check_files(True)
+
+    def test_removed_release_files_are_cleaned(self):
+        self.call_manager("Install")
+        receipt = self.game / "artifacts/Gmod-lilToon/installed.json"
+        legacy = {
+            "garrysmod/addons/lilsource_core/lua/liltoon/runtime.lua": b"old runtime",
+            "garrysmod/addons/liltoon_material_runtime/lua/autorun/client/00_liltoon_runtime.lua": b"old autorun",
+            "garrysmod/lua/bin/gmcl_liltoon_runtime_win64.dll": b"old module",
+        }
+        hashes = dict(self.files)
+        for key, data in legacy.items():
+            path = self.game / key
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(data)
+            hashes[key] = hashlib.sha256(data).hexdigest()
+        receipt.write_text(json.dumps({"version": "0.0.0-dev", "files": hashes}))
+        log = self.call_manager("Install")
+        self.assertIn("旧版本遗留文件", log)
+        self.check_files(True)
+        for key in legacy:
+            self.assertFalse((self.game / key).exists(), key)
+        saved = json.loads(receipt.read_text(encoding="utf8"))
+        self.assertEqual(set(saved["files"]), set(self.files))
+
+    def test_legacy_cleanup_in_disabled_and_uninstall(self):
+        key = "garrysmod/addons/lilsource_core/lua/liltoon/runtime.lua"
+        for start in ("Enable", "Uninstall"):
+            self.call_manager("Install")
+            if start == "Enable":
+                self.call_manager("Disable")
+                base = self.game / "artifacts/Gmod-lilToon/disabled"
+            else:
+                base = self.game
+            receipt = self.game / "artifacts/Gmod-lilToon/installed.json"
+            data = json.loads(receipt.read_text(encoding="utf8"))
+            path = base / key
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b"old runtime")
+            data["files"][key] = digest(path)
+            receipt.write_text(json.dumps(data))
+            self.call_manager(start)
+            self.assertFalse(path.exists(), key)
+            if start == "Enable":
+                self.check_files(True)
+            else:
+                self.check_files(False)
+
+    def test_modified_legacy_file_requires_confirm(self):
+        self.call_manager("Install")
+        key = "garrysmod/addons/lilsource_core/lua/liltoon/runtime.lua"
+        path = self.game / key
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"old runtime")
+        receipt = self.game / "artifacts/Gmod-lilToon/installed.json"
+        hashes = dict(self.files)
+        hashes[key] = digest(path)
+        receipt.write_text(json.dumps({"version": "0.0.0-dev", "files": hashes}))
+        path.write_bytes(b"edited legacy")
+        self.call_manager("Install", TEST_ANSWER="N")
+        self.assertEqual(path.read_bytes(), b"edited legacy")
+        self.call_manager("Install", TEST_ANSWER="Y")
+        self.assertFalse(path.exists())
+        self.check_files(True)
+
+    def test_receipt_rejects_foreign_legacy_path(self):
+        self.call_manager("Install")
+        receipt = self.game / "artifacts/Gmod-lilToon/installed.json"
+        hashes = dict(self.files)
+        hashes["garrysmod/addons/user/x.txt"] = digest(self.game / "garrysmod/addons/user/x.txt")
+        hashes["../outside"] = "0" * 64
+        receipt.write_text(json.dumps({"version": "0.0.0-dev", "files": hashes}))
+        for action in ("Status", "Install"):
+            self.call_manager(action, False)
+        self.check_files(True)
+
+    def test_receipt_without_new_paths_is_migrated(self):
+        self.call_manager("Install")
+        key = "garrysmod/addons/lilsource_core/materials/lilsource/weave.vtf"
+        receipt = self.game / "artifacts/Gmod-lilToon/installed.json"
+        data = json.loads(receipt.read_text(encoding="utf8"))
+        del data["files"][key]
+        receipt.write_text(json.dumps(data))
+        (self.game / key).unlink()
+        self.call_manager("Install")
+        self.check_files(True)
