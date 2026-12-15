@@ -1,78 +1,72 @@
 # Gmod-lilToon
 
-**一套公共核心可以供多个模型使用。** 玩家只安装一次核心，模型作者各自发布模型、VMT 和贴图。
+给 Garry's Mod 用的原生模型着色器。它照着 lilToon 的思路做了卡通渲染：分段阴影、各向异性高光、MatCap、描边、多层贴图、发光、透明裁切都有。模型作者写 VMT 配效果，贴图还是用 VTF。
 
-Gmod-lilToon 是面向 Garry’s Mod 的 Source 原生模型着色器，支持分段阴影、各向异性高光、MatCap、描边、多层贴图、发光和透明裁切。模型作者通过 VMT 配置效果，使用 VTF 提供贴图。
+**所有模型共用一套核心。** 玩家装一次核心就行，模型作者各自发布自己的模型、VMT 和贴图。
 
-**运行环境**　Windows x64、64 位 Garry’s Mod 客户端、DirectX 9、Shader Model 3.0。
+支持的环境：Windows x64、64 位 GMod 客户端、DirectX 9、Shader Model 3.0。
 
-**新模型需要重编吗？** 先复用现有包。只换模型或同类型贴图、材质组合仍匹配时，无需重编。部分参数会在构建时写入像素程序。新材质无法匹配时会降到基础光照。要完整保留这些参数，维护者需把相关 VMT 和原有模型的 VMT 一起编入同一版核心。详见[接入判断表、原生回退与多模型构建](docs/vmt-fallback.md)。
+**加新模型要重编核心吗？** 不用。用[模型作者工具（预览）](docs/addon-vcs.md)给自己的材质生成 VCS 包，玩家继续用同一份核心 DLL。只有改了静态数值的材质才需要重新编译它自己的包。
 
-[安装与验证](#安装与验证) · [更新与卸载](#更新与卸载) · [材质入门](#材质入门) · [效果示例](#效果示例) · [常见问题](#常见问题) · [源码构建](#源码构建)
+## 安装
 
-## 安装与验证
+1. 下载 **`Gmod-lilToon-setup.zip`** 并完整解压到普通文件夹。不需要 Python、Unity 或编译器。里面的 `manage.ps1`、`Gmod-lilToon-core.zip` 和 `Gmod-lilToon-core.sha256.json` 都要留着。内层 ZIP 不要再解压，整个文件夹也不要放进 `addons/`。
 
-### 1. 获取并解压管理包
+   管理包里有游戏会加载的原生 DLL，请从可信来源获取。发布者如果给了 `Gmod-lilToon-setup.sha256`，可以核对一下：
 
-玩家使用 **`Gmod-lilToon-setup.zip`**，无需 Python、Unity 或编译器。拿到的是含有 `src/` 和 `build.py` 的源码时，请获取完整管理包，或按[源码构建](#源码构建)生成它。单独下载仓库里的 CMD 脚本无法完成安装。
+   ```powershell
+   Get-FileHash .\Gmod-lilToon-setup.zip -Algorithm SHA256
+   ```
 
-管理包包含会由游戏加载的原生 DLL，请从可信来源获取。如果发布者提供了 `Gmod-lilToon-setup.sha256`，可在下载目录打开 PowerShell，运行以下命令并对照摘要。
+   如果你拿到的是带 `src/` 和 `build.py` 的源码仓库，需要自己构建（见文末“源码构建”）或找发布者要完整的管理包。只下载仓库里的 CMD 脚本是装不上的。
 
-```powershell
-Get-FileHash .\Gmod-lilToon-setup.zip -Algorithm SHA256
-```
+2. 在解压出来的文件夹里双击 **05-查看状态.cmd**，确认找到的游戏目录是对的（里面要有 `garrysmod/gameinfo.txt`，以及 `gmod_win64.exe`、`bin/win64/gmod.exe` 或 `bin/win64/gmod_win64.exe` 之一）。
+3. 保存进度，退出 GMod 和本机服务端，双击 **01-一键安装.cmd**。装好就直接生效，不用再点“打开”。
+4. 自己启动 64 位客户端，进本地地图。
 
-将管理包完整解压到普通文件夹，保留其中的 `manage.ps1`、`Gmod-lilToon-core.zip` 和 `Gmod-lilToon-core.sha256.json`。**无需再解压内层 ZIP，也不要把管理包放进 `addons/`。** 核心文件分别安装到游戏的 `bin/win64/`、`garrysmod/shaders/fxc/` 和 `garrysmod/addons/lilsource_core/`。
+电脑上有多个 GMod 副本、或者脚本找不到游戏时，把外层那个 `GarrysMod` 文件夹拖到要运行的 CMD 文件上。查看状态和安装要指定同一个目录。
 
-管理包还包含 **`材质开发文档/`**，内有材质指南、完整参数索引、效果查找、表面设置和 VMT 示例，模型作者无需查看或构建源码即可查阅。
+玩家版 `Gmod-lilToon-setup.zip` 只带安装器和核心。模型作者另下载作者版 `Gmod-lilToon-author.zip`，里面有 **`材质开发文档/`**、`liltoon-vcs.exe` 和 `packed.schema.json`；文档包含材质指南、完整参数表、效果查找表和 VMT 示例，看这个就够了，不用碰源码。
 
-### 2. 确认游戏目录并安装
+## 验证安装
 
-1. 在解压后的文件夹双击 **05-查看状态.cmd**，核对目标路径。游戏根目录应同时包含 `bin/win64/gmod.exe` 和 `garrysmod/gameinfo.txt`。
-2. 保存进度，退出 GMod 和本机服务端，双击 **01-一键安装.cmd**。安装成功即启用，无需再运行“打开”。
-3. 自行启动 64 位客户端，进入本地地图。
+进游戏后打开开发者控制台，依次运行：
 
-如果有多个游戏副本，或脚本找不到游戏，请把外层 **`GarrysMod`** 文件夹拖到要执行的 CMD 上。查看状态和安装时都要指定同一目录。
-
-### 3. 验证客户端加载与渲染
-
-在开发者控制台依次运行以下命令。
-
-| 命令 | 正常结果 | 能确认什么 |
+| 命令 | 正常结果 | 说明 |
 | --- | --- | --- |
-| `lil_status` | 显示“Gmod-lilToon 已注册，示例材质识别成功” | 当前客户端能用该着色器加载公共材质 |
-| `lil_p1_preview` | 预览窗口并排显示两个油桶模型，左侧为 4×4 抖动裁切，右侧为透明预绘 | 可拖动旋转滑块，观察不同角度的镂空和透明表面 |
+| `lil_status` | 显示“Gmod-lilToon 已注册，示例材质识别成功” | 客户端能正常加载这个着色器和公共材质 |
+| `lil_p1_preview` | 弹出预览窗口，并排两个油桶：左边是 4×4 抖动裁切，右边是透明预绘 | 拖动旋转滑块，能从不同角度看镂空和透明效果 |
 
-预览窗口只绘制示例，不会替换玩家材质。两项都正常后，再换上目标模型，按模型作者的说明选择材质或外观。如果只有该模型显示异常，优先检查模型适配包和贴图。
+预览窗口只画示例，不会改你的材质。两项都正常，再换上自己的模型，按模型作者的说明选材质或外观。如果只是某个模型显示不对，先查它的模型包和贴图。
 
-## 更新与卸载
+## 更新和卸载
 
-保留解压后的管理包，后续操作都从这里执行。**只有查看状态可以在游戏运行时使用。** 其余操作前请退出游戏和本机服务端，脚本不会替你关闭或启动游戏。
+留着解压好的管理包，以后的操作都从这里双击。**只有“查看状态”能在游戏运行时用**，其他操作前都要先退出游戏和本机服务端。脚本不会替你关游戏或开游戏。
 
-| 目的 | 管理包入口 | 操作结果 |
+| 目的 | 双击 | 结果 |
 | --- | --- | --- |
-| 首次安装或切换版本 | [01-一键安装.cmd](manager/01-一键安装.cmd) | 安装并启用包内版本。修改过的文件须确认后覆盖 |
-| 恢复使用 | [02-一键打开.cmd](manager/02-一键打开.cmd) | 恢复上次关闭时暂存的版本 |
-| 暂时停用 | [03-一键关闭.cmd](manager/03-一键关闭.cmd) | 暂存核心，保留模型及其材质 |
-| 移除核心 | [04-一键卸载.cmd](manager/04-一键卸载.cmd) | 可从启用或关闭状态卸载，不创建备份 |
-| 确认安装状态 | [05-查看状态.cmd](manager/05-查看状态.cmd) | 只读检查文件位置和 SHA-256，游戏内加载情况另用 `lil_status` 确认 |
-| 检查并更新 | [06-检查更新.cmd](manager/06-检查更新.cmd) | 游戏内自动提示新版；退出游戏后双击此脚本，自动下载、校验并安装 |
+| 首次安装或换版本 | [01-一键安装.cmd](manager/01-一键安装.cmd) | 安装并启用包里的版本。碰到被改过的文件会先问你 |
+| 恢复使用 | [02-一键打开.cmd](manager/02-一键打开.cmd) | 恢复上次关闭时暂存的核心 |
+| 暂时停用 | [03-一键关闭.cmd](manager/03-一键关闭.cmd) | 把核心暂存起来，模型和模型自己的材质不动 |
+| 彻底移除 | [04-一键卸载.cmd](manager/04-一键卸载.cmd) | 启用或关闭状态下都能卸载，不留备份 |
+| 确认状态 | [05-查看状态.cmd](manager/05-查看状态.cmd) | 只读检查文件位置和 SHA-256。游戏有没有真的加载，还要用 `lil_status` 看 |
+| 升级 | [06-检查更新.cmd](manager/06-检查更新.cmd) | 游戏里会提示有新版；退出游戏后双击这个脚本，自动下载、校验并安装 |
 
-客户端进入地图时会自动检查一次 GitHub 稳定版。更新前退出 GMod 和本机服务端。需要回到旧版时，使用对应旧版的完整管理包。关闭或卸载后，模型能否自动恢复原生材质取决于模型自身的适配。
+客户端每次进地图会自动查一次 GitHub 上的稳定版。更新前记得退出 GMod 和本机服务端。想回到旧版，用对应旧版的完整管理包。关掉或卸掉核心后，模型能不能自动变回原生材质，取决于模型自己有没有配回退。
 
-管理记录位于游戏根目录的 `artifacts/Gmod-lilToon/`。请保留其中的 `disabled/` 暂存文件和 `history/` 历史备份。命令行预检、文件清单与异常恢复见[部署说明](docs/deployment.md)，随包操作说明见[玩家手册](manager/README_使用说明.md)。
+管理器的记录放在游戏根目录的 `artifacts/Gmod-lilToon/`，里面的 `disabled/`（暂存文件）和 `history/`（历史备份）不要删。命令行用法和恢复办法见[部署说明](docs/deployment.md)，随包说明见[玩家手册](manager/README_使用说明.md)。
 
-## 材质入门
+## 写第一个材质
 
-先用 `lil_status` 确认客户端已加载核心。假设模型引用的材质是 `models/example/coat`，在自己的 addon 中准备两个文件。
+先用 `lil_status` 确认核心已经加载。假设模型要用一个叫 `models/example/coat` 的材质，就在自己的 addon 里放两个文件：
 
 ```text
 materials/models/example/
-├── coat.vmt        材质定义，名称与模型引用一致
+├── coat.vmt        材质定义，路径要和模型引用一致
 └── coat_base.vtf   衣服的底色贴图
 ```
 
-将以下内容写入 `coat.vmt`。这个例子只需要一张底色图，可以先观察光照下的明暗分界。
+`coat.vmt` 先只写这些，放一张底色图，观察光照下的明暗分界：
 
 ```vmt
 "Gmod-lilToon"
@@ -87,72 +81,72 @@ materials/models/example/
 }
 ```
 
-贴图路径相对于 `materials/`，省略 `.vtf` 后缀。换成自己的模型时，同时核对模型查找的 VMT 路径和 `$basetexture` 指向的 VTF 路径。示例中的 `$shadowcolor` 将阴影设为淡紫色。
+贴图路径都相对 `materials/`，不写 `.vtf` 后缀。换成自己的模型时，核对两处：模型找的 VMT 路径对不对，`$basetexture` 指的 VTF 路径对不对。上面 `$shadowcolor` 把阴影调成了淡紫色。
 
-调试时固定光源和视角，先用 `$shadowborder` 调整明暗分界，再用 `$shadowblur` 调整过渡宽度，最后用 `$shadowstrength` 控制阴影强度。
+调效果时固定住光源和视角，按这个顺序拧：先用 `$shadowborder` 定明暗分界的位置，再用 `$shadowblur` 调分界有多柔和，最后用 `$shadowstrength` 控制阴影有多重。
 
-上述示例假定玩家已安装核心。要兼容未安装核心的客户端，请在同一份增强 VMT 中添加 `$fallbackmaterial`，指向可独立显示的原生 VMT。引擎在加载材质时选择，模型无需 Lua 切换。见[完整文件示例](docs/vmt-fallback.md#最小可回退示例)。
+上面的写法要求玩家装了核心。想让没装核心的客户端也能正常显示，在同一份 VMT 里加上 `$fallbackmaterial`，指向一份普通的原生材质。选哪份由引擎在加载时决定，不需要 Lua 切换。完整例子见[最小可回退示例](docs/vmt-fallback.md#最小可回退示例)。
 
-## 效果示例
+## 示例材质
 
-以下示例随核心安装。建议先选最接近目标效果的一份，在自己的 addon 中修改副本，避免改动管理器校验的公共文件。
+下面这些示例随核心一起装好。先挑最像目标效果的一个，复制到自己的 addon 里改，别直接改公共文件（管理器会校验它们）。
 
-| 材质效果 | 参考 VMT |
+| 想看什么 | 参考 VMT |
 | --- | --- |
-| 用分段阴影和 MatCap 表现体积 | [demo.vmt](src/materials/demo.vmt) |
-| 调整主图颜色、动画、Alpha 遮罩和法线 | [surface_demo.vmt](src/materials/surface_demo.vmt) |
-| 让发梢、网布等边缘以网点过渡 | [coverage_demo.vmt](src/materials/coverage_demo.vmt) |
-| 处理透明表面的深度预绘 | [prepass_demo.vmt](src/materials/prepass_demo.vmt) |
-| 叠加图案、贴花和发光层 | [layers_demo.vmt](src/materials/layers_demo.vmt) |
-| 组合各向异性高光、阴影和描边 | [style_demo.vmt](src/materials/style_demo.vmt) |
-| 在多层主图中加入样式贴图 | [joint_demo.vmt](src/materials/joint_demo.vmt) · [multi_demo.vmt](src/materials/multi_demo.vmt) |
+| 分段阴影 + MatCap 的体积感 | [demo.vmt](src/materials/demo.vmt) |
+| 主图调色、动画、Alpha 遮罩和法线 | [surface_demo.vmt](src/materials/surface_demo.vmt) |
+| 发梢、网布这种边缘用网点过渡 | [coverage_demo.vmt](src/materials/coverage_demo.vmt) |
+| 透明表面的深度预绘 | [prepass_demo.vmt](src/materials/prepass_demo.vmt) |
+| 图案、贴花和发光层叠上去 | [layers_demo.vmt](src/materials/layers_demo.vmt) |
+| 各向异性高光 + 阴影 + 描边 | [style_demo.vmt](src/materials/style_demo.vmt) |
+| 多层主图里再加样式贴图 | [joint_demo.vmt](src/materials/joint_demo.vmt) · [multi_demo.vmt](src/materials/multi_demo.vmt) |
 
-### 兼容范围
+## 兼容范围和限制
 
-- **从 Unity 迁移**　项目以 lilToon 2.4.1 为对照。Unity 的 `.mat` 不能直接加载，需准备 Source 的 VMT/VTF。通用转换器仍在规划中，逐项支持情况见[属性对照表](docs/liltoon-2.4.1.csv)和[路线图](docs/roadmap.md)。
-- **多贴图组合**　DX9 的纹理槽有限，多层主图、发光、遮罩和样式贴图会共享槽位。单项效果可用并不保证任意组合都能同时生效。请按[材质指南](docs/materials.md)逐层添加，并核对[采样器分配](docs/architecture.md)。
-- **透明与双面**　裁切、抖动和透明预绘适用于不同表面。预绘无法保证所有透明层的排序。请参考[表面设置](docs/surface.md)，在目标地图中旋转视角检查正反面、重叠处和轮廓。
+- **从 Unity 搬过来**：项目对照的是 lilToon 2.4.1。Unity 的 `.mat` 不能直接用，得准备 Source 的 VMT/VTF。通用转换器还在计划中。每个原版属性支持到哪一步，看[属性对照表](docs/liltoon-2.4.1.csv)和[路线图](docs/roadmap.md)。
+- **功能不能无限叠**：DX9 的纹理槽只有 16 个，多层主图、发光、遮罩、样式贴图得抢槽位。单个功能能用，不代表随便组合都能一起开。按[材质指南](docs/materials.md)一层层加，槽位怎么分见[架构说明](docs/architecture.md)。
+- **透明和双面**：裁切、抖动、透明预绘适用的表面不一样，预绘也不能保证所有透明层都排得对。看[表面设置](docs/surface.md)，进地图转一转视角，检查正反面、重叠处和轮廓。
 
-按外观查找设置可用[视觉效果索引](docs/effects.md)。已知字段名时查[原生参数表](docs/parameters.md)，需要在一个参数中表达多项设置时查[扩展参数格式](docs/packed.md)。
+想按外观找设置，查[视觉效果索引](docs/effects.md)；知道字段名想查默认值，查[参数表](docs/parameters.md)；想把多个设置塞进一个参数里，查[扩展参数格式](docs/packed.md)。
 
 ## 常见问题
 
-| 现象 | 建议按顺序检查 |
+| 现象 | 按顺序检查 |
 | --- | --- |
-| 管理器提示安装包不完整 | 重新完整解压可信的 setup 包，确认核心 ZIP、JSON 清单与脚本同级 |
-| 检测到修改 | 确认路径后输入 Y，回车取消 |
-| 状态显示已启用，但控制台提示未知命令 | 确认已进入地图，核对游戏副本以及 `garrysmod/addons/lilsource_core/lua/autorun/client/lilsource_status.lua` 是否已挂载 |
-| `lil_status` 报告公共材质不可用 | 确认运行的是 64 位客户端，检查 DLL 位置、游戏根目录下的 `lilsource_library_load.log` 和控制台报错 |
-| 示例正常，角色仍是原来的样子 | 检查皮肤表、VMT 实际路径、第三方材质覆盖和控制台中的 `PS32 profile missing` |
-| 只有部分衣物出现黑紫格 | 检查客户端是否装齐贴图，逐项核对模型引用、VMT 路径和 VTF 文件名 |
-| 更新中断或提示回退不完整 | 保留管理记录、备份和报错信息，按[部署说明](docs/deployment.md#文件归属与备份)核对文件归属 |
+| 管理器说安装包不完整 | 重新完整解压可信的 setup 包，确认核心 ZIP、JSON 清单和脚本在同一个目录 |
+| 管理器提示文件被修改 | 确认路径没错就输入 Y 覆盖，直接回车取消 |
+| 状态显示已启用，但控制台说未知命令 | 确认已经进了地图，核对游戏副本，以及 `garrysmod/addons/lilsource_core/lua/autorun/client/lilsource_status.lua` 有没有挂载 |
+| `lil_status` 说公共材质不可用 | 确认是 64 位客户端；检查 DLL 位置、游戏根目录的 `lilsource_library_load.log` 和控制台报错 |
+| 示例正常，角色还是老样子 | 检查模型自己的 VCS、生成的 VMT 和核心 ABI 是否配套 |
+| 只有部分衣服变成黑紫格 | 客户端可能缺贴图。逐项核对模型引用的路径、VMT 路径和 VTF 文件名 |
+| 更新断了，或者回退不完整 | 先别删管理记录和备份，带上报错信息按[部署说明](docs/deployment.md#文件归属与备份)核对文件归属 |
 
-反馈问题时，请附上管理包版本或摘要、查看状态的输出、`lil_status` 结果和复现步骤。画面问题请补充地图、模型、显卡、相关 VMT 和截图，并说明公共预览是否也异常。分享日志前可遮去本机用户名和私人目录。
+反馈问题时带上：管理包版本或摘要、查看状态的输出、`lil_status` 的结果、复现步骤。画面问题再补上地图、模型、显卡、相关 VMT 和截图，并说一下公共预览是不是也正常。发日志前记得遮掉本机用户名和私人目录。
 
 ## 源码构建
 
-以下命令生成默认包，只纳入基础组合与内置示例。已有自定义材质时请先阅读[多模型构建](docs/vmt-fallback.md#公共包维护者如何合并模型)。默认构建不会继承上一次使用的材质目录。
-
-开发环境需要 Windows x64、Python 3.11+、MSVC x64 C++ 工具、Windows SDK、Valve Source SDK 和 GMod。按[开发手册](docs/development.md#搭建环境)配置 `LILSOURCE_GAME`、`LILSOURCE_SDK` 和 `VSDEVCMD`，然后在仓库根目录用 PowerShell 执行。
+一次构建同时生成公共核心和[模型作者工具](docs/addon-vcs.md)（`--author`）：
 
 ```powershell
 python -m pip install -r requirements.txt
-python -B build.py
+python -B build.py --author
 python -B tools/check_runtime.py
 python -B tools/package_core.py
 python -B -m unittest discover -s tests -v
 ```
 
-默认构建输出到 `payload/`，打包后在 `build/dist/` 生成管理包、核心包和校验文件。构建不会自动安装到游戏。管理器测试依赖实际管理包，请先打包再运行测试，并检查是否有跳过项。
+开发环境要 Windows x64、Python 3.11+、MSVC x64 C++ 工具、Windows SDK、Valve Source SDK、GMod，以及 `x86_64-pc-windows-msvc` 目标的 rustc。按[开发手册](docs/development.md#搭建环境)设好 `LILSOURCE_GAME`、`LILSOURCE_SDK` 和 `VSDEVCMD`，然后在仓库根目录用 PowerShell 跑上面的命令。
 
-| 开发任务 | 代码入口 |
+默认输出在 `payload/`。打包后在 `build/dist/` 生成玩家版 `Gmod-lilToon-setup.zip`（管理器、核心包和校验文件）和作者版 `Gmod-lilToon-author.zip`（作者工具、字段 schema、材质开发文档和校验文件），以及核心包 `Gmod-lilToon-core.zip`。构建不会自动装进游戏。管理器测试用的是真实管理包，所以要先打包再跑测试，并确认没有跳过项。
+
+| 想改什么 | 从哪看起 |
 | --- | --- |
-| 修改参数注册、材质状态和渲染流程 | [src/native/](src/native/) · [src/shaders/](src/shaders/) |
-| 调整公共示例或客户端诊断 | [src/materials/](src/materials/) · [lilsource_status.lua](runtime/lilsource_core/lua/autorun/client/lilsource_status.lua) |
-| 修改安装、打包或验证逻辑 | [manager/](manager/) · [tools/](tools/) · [tests/](tests/) |
+| 参数注册、材质状态、渲染流程 | [src/native/](src/native/) · [src/shaders/](src/shaders/) |
+| 公共示例、客户端诊断 | [src/materials/](src/materials/) · [lilsource_status.lua](runtime/lilsource_core/lua/autorun/client/lilsource_status.lua) |
+| 安装、打包、验证逻辑 | [manager/](manager/) · [tools/](tools/) · [tests/](tests/) |
 
-修改渲染代码后，按[开发手册](docs/development.md)补做采样预算、离屏像素和引擎检查。最终画面与帧耗时仍需在目标模型、地图和显卡上实测。
+改了渲染代码，按[开发手册](docs/development.md)补做采样预算、离屏像素和引擎检查。最终画面和帧耗时还是要在目标模型、地图和显卡上实测。
 
 ## 许可
 
-项目自有代码采用 [MIT License](LICENSE)。适配 lilToon 的部分保留[原许可与版权声明](LICENSE-lilToon.txt)，Valve Source SDK 组件遵循[单独许可](LICENSE-Valve-SDK.txt)。
+项目自己的代码用 [MIT License](LICENSE)。适配 lilToon 的部分保留[原许可与版权声明](LICENSE-lilToon.txt)，Valve Source SDK 组件遵循[单独许可](LICENSE-Valve-SDK.txt)。

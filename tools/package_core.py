@@ -11,6 +11,34 @@ import zipfile
 from lib.paths import BUILD, PAYLOAD, ROOT
 
 
+def author_documents():
+    """Return (archive name, bytes) pairs shipped in the author package."""
+    author_docs = "材质开发文档/"
+    guide = (ROOT / "docs/model-author.md").read_text(encoding="utf8")
+    guide = re.sub(r"\]\(([\w-]+\.md)\)", r"](docs/\1)", guide).encode("utf8")
+    entries = [(author_docs + "README.md", guide)]
+    for source, name in (
+        (ROOT / "docs/vmt-fallback.md", author_docs + "vmt-fallback.md"),
+        (ROOT / "docs/addon-vcs.md", author_docs + "addon-vcs.md"),
+    ):
+        entries.append((name, source.read_bytes()))
+    for file in sorted((ROOT / "docs").rglob("*")):
+        if (
+            file.is_file()
+            and file.name != "model-author.md"
+            and ROOT / "docs/internal" not in file.parents
+            and file.suffix.lower() in {".md", ".csv"}
+        ):
+            name = author_docs + "docs/" + file.relative_to(ROOT / "docs").as_posix()
+            entries.append((name, file.read_bytes()))
+    for file in sorted((ROOT / "src/materials").glob("*.vmt")):
+        entries.append((author_docs + "src/materials/" + file.name, file.read_bytes()))
+    entries.append(
+        (author_docs + "manager/README_使用说明.md", (ROOT / "manager/README_使用说明.md").read_bytes())
+    )
+    return entries
+
+
 def package_manager(archive, version_file):
     """Keep management tools separate from the raw game layout."""
     folder = ROOT / "manager"
@@ -33,34 +61,12 @@ def package_manager(archive, version_file):
         )
     )
     source.append((version_file, version_file.name))
-    author_docs = "材质开发文档/"
-    # The guide moves up one directory in the setup archive.
-    guide = (ROOT / "docs/model-author.md").read_text(encoding="utf8")
-    guide = re.sub(r"\]\(([\w-]+\.md)\)", r"](docs/\1)", guide).encode("utf8")
-    guide_name = author_docs + "README.md"
-    source.append((ROOT / "docs/vmt-fallback.md", author_docs + "vmt-fallback.md"))
-    source.extend(
-        (file, author_docs + "docs/" + file.relative_to(ROOT / "docs").as_posix())
-        for file in sorted((ROOT / "docs").rglob("*"))
-        if file.is_file()
-        and file.name != "model-author.md"
-        and ROOT / "docs/internal" not in file.parents
-        and file.suffix.lower() in {".md", ".csv"}
-    )
-    source.extend(
-        (file, author_docs + "src/materials/" + file.name)
-        for file in sorted((ROOT / "src/materials").glob("*.vmt"))
-    )
-    source.append(
-        (folder / "README_使用说明.md", author_docs + "manager/README_使用说明.md")
-    )
     temp = setup.with_suffix(".tmp")
     with zipfile.ZipFile(temp, "w", compression=zipfile.ZIP_DEFLATED) as package:
-        package.writestr(guide_name, guide)
         for file, name in source:
             package.write(file, name)
     with zipfile.ZipFile(temp) as package:
-        if package.read(guide_name) != guide or package.testzip() or any(
+        if package.testzip() or any(
             package.read(name) != file.read_bytes() for file, name in source
         ):
             raise RuntimeError("Manager package verification failed")
@@ -69,6 +75,41 @@ def package_manager(archive, version_file):
         f"{hashlib.sha256(setup.read_bytes()).hexdigest()}  {setup.name}\n", encoding="ascii"
     )
     print(setup)
+
+
+def package_author(out):
+    """Bundle the standalone author compiler with the material author docs."""
+    tool = BUILD / "liltoon-vcs.exe"
+    schema = BUILD / "packed.schema.json"
+    if not (tool.is_file() and schema.is_file()):
+        raise SystemExit(
+            "Author package needs build/liltoon-vcs.exe and packed.schema.json; "
+            "run python -B build.py --author first"
+        )
+    archive = out / "Gmod-lilToon-author.zip"
+    documents = author_documents()
+    files = [
+        ("liltoon-vcs.exe", tool),
+        ("packed.schema.json", schema),
+    ]
+    for name in ("LICENSE", "LICENSE-lilToon.txt", "LICENSE-Valve-SDK.txt"):
+        files.append((name, ROOT / name))
+    temp = archive.with_suffix(".tmp")
+    with zipfile.ZipFile(temp, "w", compression=zipfile.ZIP_DEFLATED) as package:
+        for name, data in documents:
+            package.writestr(name, data)
+        for name, file in files:
+            package.write(file, name)
+    with zipfile.ZipFile(temp) as package:
+        if package.testzip() or any(
+            package.read(name) != data for name, data in documents
+        ) or any(package.read(name) != file.read_bytes() for name, file in files):
+            raise RuntimeError("Author package verification failed")
+    temp.replace(archive)
+    archive.with_suffix(".sha256").write_text(
+        f"{hashlib.sha256(archive.read_bytes()).hexdigest()}  {archive.name}\n", encoding="ascii"
+    )
+    print(archive)
 
 
 def main():
@@ -133,6 +174,7 @@ def main():
     )
     print(archive)
     package_manager(archive, version_file)
+    package_author(out)
 
 
 if __name__ == "__main__":

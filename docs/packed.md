@@ -1,8 +1,8 @@
-# 通用参数扩展 v2
+# 把多个设置写进一个参数（v2）
 
 [材质指南](materials.md) · [多图 VMT](../src/materials/multi_demo.vmt) · [字段定义](../src/native/packed_fields.inc) · [开发指南](development.md)
 
-GMod 的注册表保持 242 个自定义参数与 13 个内置参数。把同一组的多个数值写在一个已注册参数的引号内，开头的数字仍是该参数本身的取值。每个载体最多 511 个 ASCII 字节。纹理仍使用原 VMT 路径，贴图开关仍需显式配置。
+GMod 最多只让注册 242 个自定义参数和 13 个内置参数，已经满了。所以同一组相关的数值会挤在一个已注册参数的引号里写：开头还是这个参数自己的值，后面用 `|v2|` 接命名字段。每个参数串最多 511 个 ASCII 字节。纹理还是走普通的 VMT 路径，贴图开关也还是要单独显式写。
 
 ```vmt
 "$asunlit" "0.05|v2|minimum=0.35|tint=1,0.95,0.9"
@@ -11,21 +11,25 @@ GMod 的注册表保持 242 个自定义参数与 13 个内置参数。把同一
 "$outlinezbias" "0|v2|uv=2,1,0,0|light=10,-8,1"
 ```
 
-| 载体 | 数字前缀默认值 | 可选标签 | 作用 |
+七个承载参数：
+
+| 承载参数 | 数字前缀默认值 | 可加的字段 | 作用 |
 |---|---|---|---|
-| `$asunlit` | 0 | minimum, maximum, mono, lift, tint | 光照下限、上限、单色化、暗部提亮、主光 RGB 倍率 |
-| `$shadowstrength` | 1 | border, blur, border2, blur2, border3, blur3, env, tint | 三段边界和宽度、环境影响、三段阴影共用 RGB 倍率 |
+| `$asunlit` | 0 | minimum, maximum, mono, lift, tint | 光照下限和上限、单色化、暗部提亮、主光 RGB 倍率 |
+| `$shadowstrength` | 1 | border, blur, border2, blur2, border3, blur3, env, tint | 三段阴影的边界和宽度、环境影响、三段阴影共用的 RGB 倍率 |
 | `$anisotropyscale` | 1 | width, across, shift, power, width2, across2, shift2, power2 | 两组高光的切线宽度、副切线宽度、偏移和权重 |
-| `$outlinezbias` | 0 | uv, motion, hsvg, lit, light | [描边变换、动画、调色和受光](materials.md)，同时兼容 v1 |
-| `$flipnormal` | 0 | back, shift, cap, cap2, cull, cut, smooth, atoc, dither, top, row0–3, ztest, write, src, dst, op, srcA, dstA, opA, channels | [双面、裁切和主通道](surface.md) |
-| `$precutoff` | −1 | color, output, cull, write, ztest, src, dst, op, srcA, dstA, opA, channels | 透明预绘颜色、输出和独立状态 |
-| `$bumpscale` | 1 | adjust, strength, layer2, layer3, matcap | 五组遮罩的缩放与偏移 |
+| `$outlinezbias` | 0 | uv, motion, hsvg, lit, light | 描边的变换、动画、调色和受光，也兼容 v1（详见[材质指南](materials.md)） |
+| `$flipnormal` | 0 | back, shift, cap, cap2, cull, cut, smooth, atoc, dither, top, row0–3, ztest, write, src, dst, op, srcA, dstA, opA, channels | 双面、裁切和主通道状态（详见[表面设置](surface.md)） |
+| `$precutoff` | −1 | color, output, cull, write, ztest, src, dst, op, srcA, dstA, opA, channels | 透明预绘的颜色、输出和独立状态 |
+| `$bumpscale` | 1 | adjust, strength, layer2, layer3, matcap | 五组遮罩的缩放和偏移 |
 
-枚举 t、o、z、l、r 的整数范围从 0 开始，上限依次为 2、4、8、10、255。m 只接受 0、1、14、15。
+枚举 t、o、z、l、r 的整数从 0 开始，上限依次是 2、4、8、10、255；m 只接受 0、1、14、15。
 
-## 生成 VMT 行
+## 用工具生成 VMT 行
 
-将下面的 JSON 保存为 `settings.json`，执行 `python -B tools/pack_params.py settings.json`。已有 VMT 要保留非默认前缀时，请在 JSON 中传入原前缀值，并替换相应行。工具只输出输入涉及的组。
+走[作者工具](addon-vcs.md)的模型不用手写这些字符串。把要设置的字段写成和 VMT 同名的 `coat.packed.json`，放在 `coat.vmt` 旁边，编译模型包时工具会自动展开成承载参数行并插进生成的 VMT；源 VMT 里不要再写这些承载参数。`liltoon-vcs.exe pack` 和 `decode` 可以单独预览、还原生成的参数行，构建时还会在 EXE 旁边生成 `packed.schema.json`，配到 VS Code 里就有补全和范围提示。完整步骤看[生成和核对扩展参数](addon-vcs.md#在-windows-上生成和核对扩展参数)。
+
+直接手写 VMT、不走模型包时，也可以把下面内容存成 `settings.json`，运行 `python -B tools/pack_params.py settings.json` 输出可以粘贴的行。已有 VMT 如果想保留非默认的前缀值，就在 JSON 里把原来的前缀值也写上，然后替换掉对应的行。工具只输出你输入里涉及的那几组。
 
 ```json
 {
@@ -36,8 +40,8 @@ GMod 的注册表保持 242 个自定义参数与 13 个内置参数。把同一
 }
 ```
 
-- `--list` 输出所有输入名与分量类型。f 有限浮点数，u 为 0 到 1，b 为 0 或 1，p 为正数，n 为非负数，s 为 −1 到 1。颜色以线性数值填写。KeyLightTint、ShadowTint 与 LowLightLift 为本工程控制项。
-- `--json-output` 输出以载体名为键、完整字符串为值的 JSON。将这份 JSON 传给 `--decode` 可还原属性。解码器只读取载体字典。旧的 `tools/pack_outline.py` 继续输出 v1。
-- 同名独立参数只在该扩展字段明确提供时被覆盖。tint 乘入对应颜色，保留 Alpha。两项光照上下限都提供时必须有序。只写一项并与独立参数冲突时，下限按上限封顶。light 是组合字段，缺省分量补为 10、−8、0。
-- 纯数值仍可直接写入。无效版本、重复或未知标签、错误长度和越界分量会使该组扩展整体失效，保留可解析的数字前缀。工具会拒绝不合法的输入，原生端在创建绘制状态时给出警告。
-- 用材质代理修改载体时要写入完整字符串。直接写浮点会清除扩展。涉及采样器分配的更改需要重载材质，例如让第二束高光从零变为非零并启用噪声图。
+- `--list` 列出所有输入名和分量类型：f 是任意有限浮点，u 是 0 到 1，b 是 0 或 1，p 是正数，n 是非负数，s 是 −1 到 1。颜色按线性值填。KeyLightTint、ShadowTint、LowLightLift 是工程自己加的控制项。
+- `--json-output` 输出一份以承载参数为键、完整字符串为值的 JSON。把这份 JSON 交给 `--decode` 能还原出属性。解码器只认承载参数的字典。老的 `tools/pack_outline.py` 继续输出 v1。
+- 只有扩展字段里明确写了，才会覆盖同名的独立参数。`tint` 会乘到对应颜色上，Alpha 不变。上下限两个都写时，下限不能高于上限；只写一个又和独立参数打架时，下限会被上限封顶。`light` 是个组合字段，没写的分量补成 10、−8、0。
+- 只写纯数字当然也行。版本不对、标签重复或未知、长度不对、分量越界，这一组扩展就整体作废，只保留能读出来的数字前缀。工具会直接拒绝不合法的输入，原生端在创建绘制状态时会打警告。
+- 用材质代理改这些参数时要写完整字符串，直接写浮点会把扩展清掉。改了会影响采样器分配的设置（比如把第二束高光从 0 调成非零又开了噪声图），要重载材质。
