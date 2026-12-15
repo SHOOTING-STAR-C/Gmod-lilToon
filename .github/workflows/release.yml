@@ -38,7 +38,9 @@ jobs:
           $installer = Join-Path $root 'rustup-init.exe'
           $url = 'https://static.rust-lang.org/rustup/dist/x86_64-pc-windows-msvc/rustup-init.exe'
           Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $installer
-          $expected = (Invoke-WebRequest -UseBasicParsing -Uri "$url.sha256").Content.Trim().Split(' ')[0]
+          $checksum = Join-Path $root 'rustup-init.sha256'
+          Invoke-WebRequest -UseBasicParsing -Uri "$url.sha256" -OutFile $checksum
+          $expected = ((Get-Content -LiteralPath $checksum -Raw).Trim() -split '\s+')[0]
           if ((Get-FileHash -Algorithm SHA256 -LiteralPath $installer).Hash -ne $expected) { throw 'Rust installer checksum mismatch' }
           $env:RUSTUP_HOME = Join-Path $root 'rustup'
           $env:CARGO_HOME = Join-Path $root 'cargo'
