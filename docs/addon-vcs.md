@@ -1,6 +1,6 @@
-# 模型作者自己编译 VCS（预览）
+# 模型作者自己编译 VCS
 
-有了已经转换好的 Gmod-lilToon VMT，就可以用配套的 `liltoon-vcs.exe` 给自己的模型生成像素着色器包。作者不需要装 Unity、Python、Rust、Visual Studio 或 Source SDK。玩家那边只需要装一次支持这个接口的核心。注意：已发布的 1.0.6 还不认识这个扩展，请留好原版工程和安装备份。
+有了 Gmod-lilToon 的源 VMT，就可以用配套的 `liltoon-vcs.exe` 给自己的模型生成像素着色器包。作者不需要装 Unity、Python、Rust、Visual Studio 或 Source SDK。玩家那边只需要装一次支持这个接口的核心。旧版核心（1.0.6 及更早）还不认识这个扩展，更新前留好原版工程和管理包备份。
 
 ## 准备输入
 

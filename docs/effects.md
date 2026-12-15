@@ -2,7 +2,7 @@
 
 [项目首页](../README.md) · [材质指南](materials.md) · [参数默认值](parameters.md) · [原版属性对照表](liltoon-2.4.1.csv)
 
-从你想看到的样子出发，一次只改一样。下表只是入口：贴图、开关和强度得配着设。示例都跟着核心装好了，在 `garrysmod/addons/lilsource_core/materials/lilsource/` 里，复制到自己工程再改。
+从你想看到的样子出发，一次只改一样。下表只是入口：贴图、开关和强度得配着设。示例的源 VMT 在 `材质开发文档/src/materials/`（仓库里是 `src/materials/`），复制到自己工程再改，并用作者工具编译。装好核心后，游戏目录 `garrysmod/addons/lilsource_core/materials/lilsource/` 里的是绑定好的可用示例，用来对照效果，不要再拿去当编译输入。
 
 ## 表面和光照
 

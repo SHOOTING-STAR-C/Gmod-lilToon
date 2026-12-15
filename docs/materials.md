@@ -6,11 +6,11 @@
 
 ## 让新模型用上 Gmod-lilToon
 
-改哪些东西要重新编译，先看[这里](vmt-fallback.md#哪些改动需要重新编译)。下面的例子都假定核心已经装好；要兼容没装核心的玩家，记得补上[原生回退](vmt-fallback.md#最小可回退示例)。例子里写的是输入文件，发布前要用[作者工具](addon-vcs.md)编译。
+改哪些东西要重新编译，先看[这里](vmt-fallback.md#哪些改动需要重新编译)。下面的例子假定核心已经装好，写的都是交给作者工具编译的输入文件；要兼容没装核心的玩家，记得补上[原生回退](vmt-fallback.md#最小可回退示例)。
 
 1. 客户端先装好[公共组件](deployment.md)，在控制台跑 `lil_status`，确认示例材质识别成功。
-2. 在自己的 addon 里，按模型的材质路径建 VMT。模型用 `models/example/coat`，文件就放 `materials/models/example/coat.vmt`。
-3. 下面的例子需要同目录的 `coat_base.vtf` 和 `coat_normal.vtf`。没有法线图就把 `$bumpmap` 和 `$bumpscale` 两行删掉。VMT 里的路径相对 `materials/`，不带扩展名。
+2. 在作者工具的工作区按模型材质路径建增强 VMT 和原生回退 VMT。模型用 `models/example/coat`，增强文件放 `materials/models/example/coat.vmt`，另外准备一份普通 Source 原生材质作为 `$fallbackmaterial`。
+3. 下面的输入需要同目录的 `coat_base.vtf` 和 `coat_normal.vtf`。没有法线图就把 `$bumpmap` 和 `$bumpscale` 两行删掉。VMT 里的路径相对 `materials/`，不带扩展名。
 
 ```vmt
 "Gmod-lilToon"
@@ -30,7 +30,9 @@
 
 也可以从[公共示例 demo.vmt](../src/materials/demo.vmt) 改起。它只用引擎的白色贴图和构建时生成的 `cap.vtf`、`mask.vtf`。新模型直接用同样的材质类型就行，不需要额外的模型 Lua。
 
-改完 VMT 以后，如果动了纹理绑定、开关或者布局，要重载材质，让 Source 重新建采样器状态。别指望用运行时代理直接切程序和纹理槽。
+这份 VMT 本身不能直接丢进 addon 生效。按[模型作者自己编译 VCS](addon-vcs.md) 用 `liltoon-vcs.exe` 生成模型自己的 VCS 和绑定后的增强 VMT，再把生成的 VMT、VCS、贴图和原生回退 VMT 一起放进 addon。
+
+以后改了静态数值、纹理绑定、开关或者布局，先用作者工具重新编译模型包并替换生成的 VMT 和 VCS，再重载材质，让 Source 重新建采样器状态。别指望用运行时代理直接切程序和纹理槽。
 
 ## 主色、遮罩和双法线
 
@@ -148,10 +150,10 @@
 
 有些老 VMT 指望引擎把没声明的数值当 0 读。这个版本会给缺省参数套[参数表](parameters.md)里的默认值，显式写出来的 0 不受影响。比如想关掉默认阴影，得写 `"$useshadow" "0"`。
 
-`$outlinezbias` 还是可以只写一个数字。也可以在同一对引号里加版本标记和命名字段，这样不用增加第 256 个参数。建议用 [pack_outline.py](../tools/pack_outline.py) 从 JSON 生成这一行。向量写成数字数组，颜色用线性值：
+`$outlinezbias` 还是可以只写一个数字。也可以在同一对引号里加版本标记和命名字段，这样不用增加第 256 个参数。模型作者把这些字段写进同名的 `coat.packed.json`，编译模型包时自动展开（字段说明见[扩展参数格式](packed.md)）；也可以单独运行 `liltoon-vcs.exe pack outline.packed.json` 生成参数行，再用 `decode` 核对。向量写成数字数组，颜色用线性值：
 
 ```text
-"$outlinezbias" "0|v1|uv=2,1,0,0|motion=0.05,0,0,0|hsvg=0.08,1,1,1|lit=0.7,0.35,0.85,0.75|light=10,-8,1"
+"$outlinezbias" "0|v2|uv=2,1,0,0|motion=0.05,0,0,0|hsvg=0.08,1,1,1|lit=0.7,0.35,0.85,0.75|light=10,-8,1"
 ```
 
 | 字段 | 对应 lilToon 属性 | 规则 |
@@ -163,7 +165,7 @@
 | `lit` | `_OutlineLitColor` | 受光色 RGBA，A 是混合强度 |
 | `light` | `_OutlineLitScale`、`_OutlineLitOffset`、`_OutlineLitApplyTex` | 默认 10,-8,0。最后一项为 1 时受光颜色要乘贴图 |
 
-`python -B tools/pack_outline.py outline.json` 读一个只含上面这些原版属性的 JSON 对象。整串最多 511 个 ASCII 字节。字段重复、不认识或者无效时会警告，然后退回普通描边。用 Lua 改整串要用 `SetString`，用 `SetFloat` 会把扩展字段盖掉。世界投射阴影的衰减（`_OutlineLitShadowReceive`）还没接。
+整串最多 511 个 ASCII 字节。字段重复、不认识或者无效时这组扩展会作废，退回普通描边。用 Lua 改整串要用 `SetString`，用 `SetFloat` 会把扩展字段盖掉。世界投射阴影的衰减（`_OutlineLitShadowReceive`）还没接。
 
 ## 阴影和高光贴图的预留规则
 

@@ -89,7 +89,7 @@ python -B -m tools.check_surface --payload build/verify/payload --preview
 
 [初始化表](../src/native/material_defaults.inc) 复用同一套 `SHADER_PARAM` 声明，第一次初始化时解析数字和向量。GMod 不会自动把 SDK 提示里的默认值写进没赋值的变量。只有 `IsDefined()` 为假的数值参数才会填默认值，显式写的 0、材质代理、可选纹理的缺省状态都保持原样。
 
-1. 安全容量早就满了。要加新数值，优先复用已有语义，或者用带版本的组合字段，参考[打包器](../tools/pack_outline.py)和[原生解析器](../src/native/outline_options.h)。多塞 `SHADER_PARAM` 是绕不过 255 的。加贴图还得另外核对纹理槽和纹理对象的加载。
+1. 安全容量早就满了。要加新数值，优先复用已有语义，或者用带版本的组合字段：在 [packed_fields.inc](../src/native/packed_fields.inc) 的同一张字段表里加定义，原生解析器、[Python 打包器](../tools/lib/packed.py)、作者工具的 `packed.rs` 和生成的 `packed.schema.json` 都会按这张表走。多塞 `SHADER_PARAM` 是绕不过 255 的。加贴图还得另外核对纹理槽和纹理对象的加载。
 2. 在 [lil_model.cpp](../src/native/lil_model.cpp) 的初始化阶段加载纹理、声明采样器状态和颜色空间；动态阶段设常量和纹理绑定。可选贴图没给时要定好回退行为。
 3. 在[像素程序](../src/shaders/surface_ps30.hlsl)或[顶点程序](../src/shaders/model_vs30.hlsl)里读同一个寄存器位置。先查[分配表](architecture.md)里哪些区域是留着的。
 4. 加了新的编译分支，C++ 程序选择、[编译组合](../tools/lib/contract.py)和[接口测试](../tests/test_project.py)要一起改。别为了连续变化的数值去建静态变体。
@@ -118,7 +118,7 @@ clang-format --dry-run --Werror src/native/lil_model.cpp src/native/registry.cpp
 1. 先看[扩展协议](packed.md)。往 [packed_fields.inc](../src/native/packed_fields.inc) 加字段，在 [packed_inputs.inc](../src/native/packed_inputs.inc) 或描边通道里接上计算。原生和 Python 读同一份名称、分量类型和默认值。光声明字段不会有效果。旧标签的语义保持不变，要做破坏性修改就另开一个新版本号。
 2. 加新的样式贴图时，这些地方要一起改：[style_inputs.inc](../src/native/style_inputs.inc) 的启用条件、纹理初始化、颜色空间，[布局选择器](../src/native/style_layout.h)的位宽，[联合分配](../src/native/compact_layout.h)的需求表，以及 HLSL 常量。如果动了可借用的槽位，空槽表、[分支采样](../src/shaders/style_routes.hlsl)和 Python 预算检查也要跟上。固定表优先，别为每种掩码组合单独生成程序。
 3. 跑 `python -B -m unittest discover -s tests`，重新构建后再跑 `python -B tools/check_runtime.py`、`python -B tools/check_budget.py` 和 `python -B -m tools.check_surface --preview`。DX9 工具同时会跑[参数上传](../tests/field_checks.h)、[分配穷举](../tests/multi_checks.h)和[多图像素检查](../tests/multi_pixels.inc)。穷举把 46 个布局、15 个非空图层掩码、4 种闪粉与透明组合、512 个样式掩码单独组合，一共 1,413,120 项，也包括超预算的输入。它测的是空槽分配器，有些输入真实材质根本不会产生。
-4. 热重载要在游戏里另测：从普通数值切到 v2、同一变量改写、光照参数代理、显式重新加载材质。改了需要采样的贴图集合，必须重建材质状态。离屏测试用的是合成图元和模拟变量，不含 GMod 的 VMT 加载和帧耗时。
+4. 热重载要在游戏里另测：从普通数值切到 v2、同一变量改写、光照参数代理、显式重新加载材质。模型 VCS 里的静态常量和程序槽位不能靠代理热改，变了要重新用作者工具编译并换包。改了需要采样的贴图集合，必须重建材质状态。离屏测试用的是合成图元和模拟变量，不含 GMod 的 VMT 加载和帧耗时。
 
 ## P1 表面回归
 

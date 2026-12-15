@@ -2,7 +2,7 @@
 
 [参数协议](packed.md) · [双面裁切示例](../src/materials/coverage_demo.vmt) · [透明预绘示例](../src/materials/prepass_demo.vmt)
 
-老 VMT 不用改，照样能用。新字段都写在 v2 扩展里，布尔值写 0 或 1。原版 lilToon 属性和 VMT 标签怎么对应，用 `python -B tools/pack_params.py --list` 查。注意：用代理直接写浮点会把整串扩展参数冲掉。
+这些设置写在作者工具编译前的源 VMT 或同名的 `coat.packed.json` 里，由作者工具展开并编译进模型自己的 VCS 包；没有绑定或没编译过的材质会回退到原生材质。新字段都写在 v2 扩展里，布尔值写 0 或 1。字段含义见[扩展参数格式](packed.md)，也可以用 `liltoon-vcs.exe pack` 和 `decode` 生成、核对参数行。注意：用代理直接写浮点会把整串扩展参数冲掉。
 
 ## 先选表面模式
 
@@ -33,7 +33,7 @@
 
 ## 抖动阈值
 
-默认是 0–15 的 Bayer 顺序。想用自定义图，运行 `python -B tools/pack_params.py settings.json --dither threshold.png`，读一张 4×4 图片。工具按从上到下的顺序取红通道的 8 位整数，不缩放也不做伽马转换。默认最大值是 255；如果你的图只用 0–15，要在 JSON 里写 `"_DitherMaxValue": 15`。也可以手写 DitherRow0 到 DitherRow3。阈值公式是 `(红通道整数 + 1) / (最大值 + 2)`。比 4×4 大的自定义图不能直接用。
+默认是 0–15 的 Bayer 顺序。想用自定义图，把 4×4 图片红通道按从上到下、从左到右的 8 位整数写进 `coat.packed.json` 的 `DitherRow0` 到 `DitherRow3`（每行 4 个数），并设 `_UseDither` 和 `_DitherMaxValue`。读取时不缩放也不做伽马转换。默认最大值是 255；如果你的图只用 0–15，就在 JSON 里写 `"_DitherMaxValue": 15`。阈值公式是 `(红通道整数 + 1) / (最大值 + 2)`。比 4×4 大的自定义图不能直接用。源码仓库里的 `tools/pack_params.py --dither` 可以从 PNG 取这些数，作者包里不带 Python 工具。
 
 ## 独立遮罩
 
@@ -64,4 +64,4 @@
 | srcA、dstA、opA | 单独的 Alpha 混合。只要启用其中任意一项，没写的分量按 1、10、0 补 |
 | channels | 0 全关，1 只写 Alpha，14 只写 RGB，15 全开。其他值会让这一组退回原状态 |
 
-混合因子不会自动预乘颜色，按需要自己配 `$premultiply`。改了剔除、混合、深度、透明、预绘开关或者纹理组合以后，要重新载入材质。
+混合因子不会自动预乘颜色，按需要自己配 `$premultiply`。改了剔除、混合、深度、透明、预绘开关或者纹理组合以后，先用作者工具重新编译模型包并替换生成的 VMT 和 VCS，再重新载入材质。

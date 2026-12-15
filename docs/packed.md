@@ -27,9 +27,17 @@ GMod 最多只让注册 242 个自定义参数和 13 个内置参数，已经满
 
 ## 用工具生成 VMT 行
 
-走[作者工具](addon-vcs.md)的模型不用手写这些字符串。把要设置的字段写成和 VMT 同名的 `coat.packed.json`，放在 `coat.vmt` 旁边，编译模型包时工具会自动展开成承载参数行并插进生成的 VMT；源 VMT 里不要再写这些承载参数。`liltoon-vcs.exe pack` 和 `decode` 可以单独预览、还原生成的参数行，构建时还会在 EXE 旁边生成 `packed.schema.json`，配到 VS Code 里就有补全和范围提示。完整步骤看[生成和核对扩展参数](addon-vcs.md#在-windows-上生成和核对扩展参数)。
+走[作者工具](addon-vcs.md)的模型不用手写这些字符串。把要设置的字段写成和 VMT 同名的 `coat.packed.json`，放在 `coat.vmt` 旁边，编译模型包时工具会自动展开成承载参数行并插进生成的 VMT；源 VMT 里不要再写这些承载参数。完整步骤看[生成和核对扩展参数](addon-vcs.md#在-windows-上生成和核对扩展参数)。
 
-直接手写 VMT、不走模型包时，也可以把下面内容存成 `settings.json`，运行 `python -B tools/pack_params.py settings.json` 输出可以粘贴的行。已有 VMT 如果想保留非默认的前缀值，就在 JSON 里把原来的前缀值也写上，然后替换掉对应的行。工具只输出你输入里涉及的那几组。
+也可以单独预览和还原生成的参数行，不经过模型编译：
+
+```powershell
+.\liltoon-vcs.exe pack coat.packed.json
+.\liltoon-vcs.exe pack coat.packed.json | Set-Content -Encoding utf8 coat.params.txt
+.\liltoon-vcs.exe decode coat.params.txt
+```
+
+`pack` 读一个扁平 JSON 对象，属性名用原版 lilToon 属性名或工程自定义控制项；`decode` 读一行或多行承载参数，还原成属性 JSON 方便核对。已有 VMT 如果想保留非默认的前缀值，就在 JSON 里把原来的前缀值也写上。工具只输出你输入里涉及的那几组。
 
 ```json
 {
@@ -40,8 +48,9 @@ GMod 最多只让注册 242 个自定义参数和 13 个内置参数，已经满
 }
 ```
 
-- `--list` 列出所有输入名和分量类型：f 是任意有限浮点，u 是 0 到 1，b 是 0 或 1，p 是正数，n 是非负数，s 是 −1 到 1。颜色按线性值填。KeyLightTint、ShadowTint、LowLightLift 是工程自己加的控制项。
-- `--json-output` 输出一份以承载参数为键、完整字符串为值的 JSON。把这份 JSON 交给 `--decode` 能还原出属性。解码器只认承载参数的字典。老的 `tools/pack_outline.py` 继续输出 v1。
+- 组件类型：f 是任意有限浮点，u 是 0 到 1，b 是 0 或 1，p 是正数，n 是非负数，s 是 −1 到 1；整数枚举的范围见下文各处说明。颜色按线性值填。KeyLightTint、ShadowTint、LowLightLift 是工程自己加的控制项。
+- 作者包里的 `packed.schema.json` 列出了全部可用属性、类型和默认值；配到 VS Code 里可以补全和做范围提示。跨字段限制和 511 字节限制由 `pack` 和模型编译检查。
 - 只有扩展字段里明确写了，才会覆盖同名的独立参数。`tint` 会乘到对应颜色上，Alpha 不变。上下限两个都写时，下限不能高于上限；只写一个又和独立参数打架时，下限会被上限封顶。`light` 是个组合字段，没写的分量补成 10、−8、0。
 - 只写纯数字当然也行。版本不对、标签重复或未知、长度不对、分量越界，这一组扩展就整体作废，只保留能读出来的数字前缀。工具会直接拒绝不合法的输入，原生端在创建绘制状态时会打警告。
-- 用材质代理改这些参数时要写完整字符串，直接写浮点会把扩展清掉。改了会影响采样器分配的设置（比如把第二束高光从 0 调成非零又开了噪声图），要重载材质。
+- 用材质代理改这些参数时要写完整字符串，直接写浮点会把扩展清掉。改了会影响采样器分配的设置（比如把第二束高光从 0 调成非零又开了噪声图），先用作者工具重新编译模型包，再重载材质。
+- 源码仓库里的旧脚本 `tools/pack_params.py` 和 `tools/pack_outline.py` 仍留给核心开发与测试用；制作模型时直接用作者工具。

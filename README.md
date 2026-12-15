@@ -2,11 +2,11 @@
 
 给 Garry's Mod 用的原生模型着色器。它照着 lilToon 的思路做了卡通渲染：分段阴影、各向异性高光、MatCap、描边、多层贴图、发光、透明裁切都有。模型作者写 VMT 配效果，贴图还是用 VTF。
 
-**所有模型共用一套核心。** 玩家装一次核心就行，模型作者各自发布自己的模型、VMT 和贴图。
+**公共核心和模型自己的 VCS 包分开。** 公共核心（原生 DLL、顶点程序、公共像素程序和内置示例）玩家装一次就行。每个模型的材质用[模型作者工具](docs/addon-vcs.md)离线编译成该模型自己的 VCS 像素程序包，生成的 VMT 里用 `$lowlightlift` 字符串绑定包名和像素程序槽位。模型作者发布自己的模型、增强 VMT、VCS 包、贴图和原生回退 VMT；玩家继续共用同一套核心 DLL，换模型不用重装核心。
 
 支持的环境：Windows x64、64 位 GMod 客户端、DirectX 9、Shader Model 3.0。
 
-**加新模型要重编核心吗？** 不用。用[模型作者工具（预览）](docs/addon-vcs.md)给自己的材质生成 VCS 包，玩家继续用同一份核心 DLL。只有改了静态数值的材质才需要重新编译它自己的包。
+**加新模型要重编核心吗？** 不用。用作者工具 `liltoon-vcs.exe` 给自己的材质生成模型专用的 VCS 包即可。只有改了材质的静态数值、开关、布局或扩展字段，才需要重新编译这个模型自己的包；同路径同用途的 VTF 换内容不用重编。核心升级如果改变了接口 ABI，要用配套作者工具重编模型的包。
 
 ## 安装
 
@@ -58,21 +58,25 @@
 
 ## 写第一个材质
 
-先用 `lil_status` 确认核心已经加载。假设模型要用一个叫 `models/example/coat` 的材质，就在自己的 addon 里放两个文件：
+模型作者需要作者版 `Gmod-lilToon-author.zip`（见上文），里面有 `liltoon-vcs.exe`、`packed.schema.json` 和 `材质开发文档/`。玩家端只装公共核心，模型作者用工具把自己的材质编译成这个模型专用的 VCS 包。完整步骤见[模型作者自己编译 VCS](docs/addon-vcs.md)；先看[准备输入](docs/addon-vcs.md#准备输入)。
+
+假设模型要用一个叫 `my_model/coat` 的材质，在工作区准备两份 VMT 和贴图：
 
 ```text
-materials/models/example/
-├── coat.vmt        材质定义，路径要和模型引用一致
-└── coat_base.vtf   衣服的底色贴图
+work/materials/
+├── my_model/coat.vmt          增强 VMT（源文件，交给作者工具编译）
+├── native/my_model/coat.vmt   原生回退 VMT（普通 Source 材质）
+└── my_model/coat_base.vtf     底色贴图，路径相对 materials/
 ```
 
-`coat.vmt` 先只写这些，放一张底色图，观察光照下的明暗分界：
+增强 VMT 先写这些：
 
 ```vmt
 "Gmod-lilToon"
 {
     "$model" "1"
-    "$basetexture" "models/example/coat_base"
+    "$basetexture" "my_model/coat_base"
+    "$fallbackmaterial" "native/my_model/coat"
     "$useshadow" "1"
     "$shadowcolor" "[0.78 0.72 0.94]"
     "$shadowborder" "0.5"
@@ -81,15 +85,27 @@ materials/models/example/
 }
 ```
 
-贴图路径都相对 `materials/`，不写 `.vtf` 后缀。换成自己的模型时，核对两处：模型找的 VMT 路径对不对，`$basetexture` 指的 VTF 路径对不对。上面 `$shadowcolor` 把阴影调成了淡紫色。
+原生回退 `native/my_model/coat.vmt` 写一份普通的 `VertexLitGeneric`（或别的原生材质），指向同一张贴图。`$fallbackmaterial` 让没装核心的玩家由引擎自动使用原生材质，装了核心的玩家使用 `Gmod-lilToon`；不需要 Lua 切换。额外参数可以写在同名的 `coat.packed.json` 旁边，工具会一起展开（见[扩展参数格式](docs/packed.md)）。
 
-调效果时固定住光源和视角，按这个顺序拧：先用 `$shadowborder` 定明暗分界的位置，再用 `$shadowblur` 调分界有多柔和，最后用 `$shadowstrength` 控制阴影有多重。
+用作者工具编译（第三个参数必须是还不存在的新目录）：
 
-上面的写法要求玩家装了核心。想让没装核心的客户端也能正常显示，在同一份 VMT 里加上 `$fallbackmaterial`，指向一份普通的原生材质。选哪份由引擎在加载时决定，不需要 Lua 切换。完整例子见[最小可回退示例](docs/vmt-fallback.md#最小可回退示例)。
+```powershell
+.\liltoon-vcs.exe .\work\materials my_model .\out\my_model
+```
+
+输出里会有生成的增强 VMT、原生回退 VMT，以及 `shaders/fxc/glt_<ABI>_<摘要>_ps30.vcs`。增强 VMT 里的 `$lowlightlift` 会被工具写上绑定串，例如：
+
+```text
+"$lowlightlift" "0.65|d1|00020006ffff0000|glt_93aeadd5a85a_905cfc28d46fde74_ps30"
+```
+
+这个绑定串指向模型自己的 VCS 包和其中的像素程序槽位（示例里是主程序 0002、槽位 0006，没有透明预绘），由工具生成，不要手写。把这些输出合进自己的模型 addon，并保留模型原有的 MDL、贴图、代理和原生材质；不要往模型 addon 里放公共 DLL、编译器或别人的 VCS。改了静态数值、开关、图层、透明预绘或扩展字段后，要重新编译并替换生成的 VMT 和 VCS；只换同路径同用途的 VTF 内容不用重编。输出格式和限制见[编译和发布](docs/addon-vcs.md#编译和发布)。
+
+先用 `lil_status` 确认核心已经加载。调效果时固定住光源和视角，按这个顺序拧：先用 `$shadowborder` 定明暗分界的位置，再用 `$shadowblur` 调分界有多柔和，最后用 `$shadowstrength` 控制阴影有多重。
 
 ## 示例材质
 
-下面这些示例随核心一起装好。先挑最像目标效果的一个，复制到自己的 addon 里改，别直接改公共文件（管理器会校验它们）。
+下表是源 VMT 示例，适合先挑最像目标效果的一个看写法，再用作者工具编译成自己模型的 VCS 包；仓库里的是未绑定源文件，公共核心装好的是绑定后的版本（材质名如 `lilsource/demo`）。别直接改公共文件，管理器会校验它们。
 
 | 想看什么 | 参考 VMT |
 | --- | --- |
@@ -117,7 +133,7 @@ materials/models/example/
 | 管理器提示文件被修改 | 确认路径没错就输入 Y 覆盖，直接回车取消 |
 | 状态显示已启用，但控制台说未知命令 | 确认已经进了地图，核对游戏副本，以及 `garrysmod/addons/lilsource_core/lua/autorun/client/lilsource_status.lua` 有没有挂载 |
 | `lil_status` 说公共材质不可用 | 确认是 64 位客户端；检查 DLL 位置、游戏根目录的 `lilsource_library_load.log` 和控制台报错 |
-| 示例正常，角色还是老样子 | 检查模型自己的 VCS、生成的 VMT 和核心 ABI 是否配套 |
+| 示例正常，角色还是老样子或退回原生材质 | 确认模型材质已经用作者工具编译，生成的 VMT 里有 `$lowlightlift` 绑定串，模型自己的 VCS 在 addon 的 `shaders/fxc/` 下，且 ABI 与核心配套；看控制台有没有 `Gmod-lilToon: mounted` 或 `invalid addon binding` |
 | 只有部分衣服变成黑紫格 | 客户端可能缺贴图。逐项核对模型引用的路径、VMT 路径和 VTF 文件名 |
 | 更新断了，或者回退不完整 | 先别删管理记录和备份，带上报错信息按[部署说明](docs/deployment.md#文件归属与备份)核对文件归属 |
 
