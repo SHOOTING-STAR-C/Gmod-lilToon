@@ -30,11 +30,23 @@ jobs:
         run: python -m pip install -r requirements.txt
 
       - name: Set up Rust toolchain
-        uses: actions-rust-lang/setup-rust-toolchain@v1
-        with:
-          toolchain: stable
-          target: x86_64-pc-windows-msvc
-          cache: false
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $root = Join-Path $env:RUNNER_TEMP "rust-$env:GITHUB_RUN_ID"
+          New-Item -ItemType Directory -Force -Path $root | Out-Null
+          $installer = Join-Path $root 'rustup-init.exe'
+          $url = 'https://static.rust-lang.org/rustup/dist/x86_64-pc-windows-msvc/rustup-init.exe'
+          Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $installer
+          $expected = (Invoke-WebRequest -UseBasicParsing -Uri "$url.sha256").Content.Trim().Split(' ')[0]
+          if ((Get-FileHash -Algorithm SHA256 -LiteralPath $installer).Hash -ne $expected) { throw 'Rust installer checksum mismatch' }
+          $env:RUSTUP_HOME = Join-Path $root 'rustup'
+          $env:CARGO_HOME = Join-Path $root 'cargo'
+          & $installer -y --no-modify-path --profile minimal --default-toolchain stable --default-host x86_64-pc-windows-msvc
+          if ($LASTEXITCODE -ne 0) { throw 'Rust installation failed' }
+          Add-Content -LiteralPath $env:GITHUB_ENV -Value "RUSTUP_HOME=$env:RUSTUP_HOME" -Encoding utf8
+          Add-Content -LiteralPath $env:GITHUB_ENV -Value "CARGO_HOME=$env:CARGO_HOME" -Encoding utf8
+          Add-Content -LiteralPath $env:GITHUB_PATH -Value (Join-Path $env:CARGO_HOME 'bin') -Encoding utf8
 
       - name: Build runtime files and author tool
         run: |
