@@ -23,7 +23,7 @@ from tools.lib.paths import (
 from tools.lib.registration import validate_release
 
 
-def compile_programs(game, sdk, fxc, samples):
+def compile_programs(game, sdk, fxc, materials, compiler):
     vcs.configure(game, sdk)
     vertex = SHADERS / "model_vs30.hlsl"
     pixel = SHADERS / "surface_ps30.hlsl"
@@ -51,11 +51,27 @@ def compile_programs(game, sdk, fxc, samples):
                 )
             )
         if profile == "ps_3_0":
-            from tools.lib.ps32 import compact
+            from tools.lib.author import templates
+            from tools.lib.builtin import bind
+            from tools.lib.profile_rows import capture
+
             (BUILD / "reference_ps30.vcs").write_bytes(vcs.pack(programs, source))
-            programs = compact(programs, BUILD / "ps32_plans.inc", samples)
-        (fxc / (name + ".vcs")).write_bytes(vcs.pack(programs, source))
-        print(f"{name}: {len(programs)} variants", flush=True)
+            abi = templates(BUILD, programs)
+            demos = sorted(MATERIALS.glob("*.vmt"))
+            texts = [p.read_text(encoding="utf-8-sig") for p in demos]
+            records = capture(*compiler, BUILD, texts)
+            key, binary, bound = bind(abi, programs, texts, records, shared=True)
+            (BUILD / "addon_abi.inc").write_text(
+                f'#define LIL_ADDON_ABI "{abi}"\n#define LIL_CORE_KEY "{key}"\n',
+                encoding="ascii",
+            )
+            for path, text in zip(demos, bound, strict=True):
+                (materials / path.name).write_text(text, encoding="utf8")
+            print(f"{len(programs)} templates, ABI {abi}", flush=True)
+        else:
+            binary = vcs.pack(programs, source)
+        (fxc / (name + ".vcs")).write_bytes(binary)
+        print(f"{name}: {len(vcs.unpack(binary))} variants", flush=True)
 
 
 def compiler_environment(vsdevcmd):
@@ -172,8 +188,7 @@ def main():
     )
     parser.add_argument("--vsdevcmd", type=Path, default=VSDEVCMD)
     parser.add_argument("--out", type=Path, default=PAYLOAD, help="Output tree (default payload)")
-    parser.add_argument("--materials", action="append", type=Path, default=[],
-                        help="Add VMT profiles for the 32-register GMod client (repeatable)")
+    parser.add_argument("--author", action="store_true", help="Build the standalone Rust VMT-to-VCS compiler")
     args = parser.parse_args()
     if args.vsdevcmd is None:
         parser.error("Set VSDEVCMD or pass --vsdevcmd with the path to VsDevCmd.bat")
@@ -196,25 +211,16 @@ def main():
     fxc = out / "garrysmod/shaders/fxc"
     native = out / "bin/win64"
     materials = out / "garrysmod/materials/lilsource"
-    for folder in (native, fxc, BUILD):
+    for folder in (native, fxc, materials, BUILD):
         folder.mkdir(parents=True, exist_ok=True)
     validate_release(parameters())
-    from tools.lib.profile_rows import profiles
-    samples = profiles(*compiler_environment(args.vsdevcmd), BUILD, args.materials)
-    compile_programs(game, sdk, fxc, samples)
+    compiler = compiler_environment(args.vsdevcmd)
+    compile_programs(game, sdk, fxc, materials, compiler)
     compile_library(sdk, args.vsdevcmd, native, BUILD)
+    if args.author:
+        from tools.lib.author import compile_tool
+        compile_tool(*compiler, BUILD)
     write_demo(materials)
-    for name in (
-        "demo.vmt",
-        "surface_demo.vmt",
-        "layers_demo.vmt",
-        "style_demo.vmt",
-        "joint_demo.vmt",
-        "multi_demo.vmt",
-        "coverage_demo.vmt",
-        "prepass_demo.vmt",
-    ):
-        shutil.copyfile(MATERIALS / name, materials / name)
     print(f"Built Gmod-lilToon at {out}")
 
 

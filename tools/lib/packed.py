@@ -75,6 +75,7 @@ ENUM_LIMITS = {"t": 2, "o": 4, "z": 8, "l": 10, "r": 255}
 def scalar(x, kind="f"):
     if (
         not isinstance(x, (float, int))
+        or isinstance(x, bool)
         or not -3.40282346e38 <= x <= 3.40282346e38
         or (x and abs(x) < 1.40129846e-45)
     ):

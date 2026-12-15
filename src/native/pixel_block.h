@@ -7,34 +7,19 @@ struct PixelBlock {
             memcpy(rows[first], value, count * sizeof(rows[0]));
     }
 
-    void submit(IShaderDynamicAPI *api, int program) const {
-        struct FixedRow { unsigned char id; unsigned int bits[4]; };
-        struct Plan { int index, start, size, count; unsigned char live[22]; };
-#include "ps32_plans.inc"
-        static_assert(sizeof(offsets) / sizeof(offsets[0]) == Compact::CoverageFirst + Compact::CoverageOffset + 1);
-        const Plan *selected = nullptr;
-        if (program >= 0 && program < int(sizeof(offsets) / sizeof(offsets[0])) - 1) {
-            for (int i = offsets[program]; i < offsets[program + 1]; ++i) {
-                const Plan &p = plans[i];
-                int j = 0;
-                for (; j < p.size; ++j) {
-                    const FixedRow &v = fixed[p.start + j];
-                    if (memcmp(rows[v.id], v.bits, 16))
-                        break;
-                }
-                if (j == p.size) {
-                    selected = &p;
-                    break;
-                }
-            }
-        }
-        if (!selected) {
+    void submit(IShaderDynamicAPI *api, int program, Addon::Route route) const {
+        struct LivePlan { int count; unsigned char live[22]; };
+#include "addon_live.inc"
+        static_assert(sizeof(livePlans) / sizeof(livePlans[0]) == Compact::CoverageFirst + Compact::CoverageOffset);
+        const bool match = program == route.logical && route.slot > 0 &&
+                           program >= 0 && program < int(sizeof(livePlans) / sizeof(livePlans[0]));
+        const LivePlan *selected = &livePlans[match ? program : 0];
+        if (!match) {
             static thread_local bool warned = false;
-            if (!warned) {
-                Warning("Gmod-lilToon: PS32 profile missing for %d, using basic lighting.\n", program);
-                warned = true;
-            }
-            selected = &plans[0];
+            if (!warned)
+                Warning("Gmod-lilToon: addon layout changed (%d -> %d), using basic lighting.\n",
+                        route.logical, program);
+            warned = true;
         }
         float block[22][4];
         for (int j = 0; j < selected->count; ++j)
@@ -46,6 +31,6 @@ struct PixelBlock {
             api->SetPixelShaderConstant(6, &block[0][0], count < 6 ? count : 6);
         if (count > 6 && count <= 22)
             api->SetPixelShaderConstant(13, &block[6][0], count - 6);
-        api->SetPixelShaderIndex(selected->index);
+        api->SetPixelShaderIndex(match ? route.slot : 0);
     }
 };

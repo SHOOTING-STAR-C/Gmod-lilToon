@@ -7,7 +7,6 @@ AMBIENT = tuple(range(80,86))
 SLOTS = (*range(6,12), *range(13,29))
 ALLOWED = set(range(6)) | set(SLOTS)
 LIVE = (64,69,70,71,86,87,88,89,90,119,36,41,46,47,49,52,53,55,144)
-HULL = (86,87,133,137,141,142,144)
 PRIORITY = (65,66,67,72,73,112,91,92,103,104,105,107,95,68,93,102,75,79,32,33,51,44,34,39)
 DEF, COMMENT, END = 81, 65534, 65535
 
@@ -75,54 +74,32 @@ def link(parsed, dynamic, frozen):
         raise ValueError("Temporary constant escaped PS32")
     return code
 
-def compact(programs, header, samples):
-    """Group compatible profiles. Author data influences literals only, never code or paths."""
-    outputs=[None]*len(programs)
-    fixed=[]
-    plans=[]
-    offsets=[0]
-    for index,code in enumerate(programs):
-        parsed=inspect(code)
-        used=parsed[0]-set(AMBIENT)
-        required=used.intersection(LIVE)
-        if len(required)>len(SLOTS):
-            raise ValueError("Animated row budget exceeded")
-        groups=[]
-        for rows in samples[index]:
-            for baseline,live in groups:
-                diff={r for r in used if rows[r]!=baseline[r]}
-                if len(live|diff)<=len(SLOTS):
-                    live.update(diff)
-                    break
-            else:
-                groups.append((rows,required.copy()))
-        for n,(baseline,live) in enumerate(groups):
-            for r in (*PRIORITY,*sorted(used)):
-                if len(live)==len(SLOTS):
-                    break
-                if r in used:
-                    live.add(r)
-            frozen={r:baseline[r] for r in sorted(used-live)}
-            dynamic=sorted(live)
-            binary=link(parsed,dynamic,frozen)
-            if n:
-                slot=len(outputs)
-                outputs.append(binary)
-            else:
-                slot=index
-                outputs[index]=binary
-            plans.append((slot,len(fixed),len(frozen),dynamic))
-            fixed.extend(frozen.items())
-        offsets.append(len(plans))
-    if plans[0][2]!=0 or not all(outputs):
-        raise ValueError("Missing basic lighting plan")
-    with header.open('w',encoding='ascii') as f:
-        f.write("static constexpr int offsets[]={"+",".join(map(str,offsets))+"};\n")
-        f.write("static constexpr Plan plans[]={\n")
-        for slot,start,count,live in plans:
-            f.write("{%d,%d,%d,%d,{%s}},\n"%(slot,start,count,len(live),",".join(map(str,live))))
-        f.write("};\nstatic constexpr FixedRow fixed[]={\n")
-        for r,v in fixed:
-            f.write("{%d,{%s}},\n"%(r,",".join(hex(k)+'u' for k in v)))
-        f.write("};\n")
-    return outputs
+
+# Keep the v1 coverage base and bump+MatCap layouts stable. These programs
+# prioritize per-pass masks, transforms and coverage controls over color rows.
+COVERAGE_PRIORITY = {
+    511: (143, 145, 146),
+    514: (57, 58, 59, 60, 68, 75, 79, 112, 129, 143, 145, 147),
+}
+
+
+def live_rows(index, used):
+    """One deterministic upload layout per logical program, independent of VMTs."""
+    used = used.difference(AMBIENT)
+    live = used.intersection(LIVE)
+    if len(live) > len(SLOTS):
+        raise ValueError("Animated row budget exceeded")
+    for row in (*COVERAGE_PRIORITY.get(index, ()), *PRIORITY, *sorted(used)):
+        if len(live) == len(SLOTS):
+            break
+        if row in used:
+            live.add(row)
+    return sorted(live)
+
+
+def specialize(index, parsed, rows=None):
+    live = live_rows(index, parsed[0])
+    fixed = parsed[0].difference(AMBIENT, live)
+    if rows is None and fixed:
+        raise ValueError(f"Shared program {index} requires material constants")
+    return link(parsed, live, {r: rows[r] for r in fixed})

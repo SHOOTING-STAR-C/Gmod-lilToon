@@ -5,6 +5,7 @@
 #include "layer_layout.h"
 #include "layer_constants.h"
 #include "compact_layout.h"
+#include "addon.h"
 
 BEGIN_SHADER(GmodLilToon, "Three toon shadow bands, dual MatCap, reflection, rim and glitter")
 BEGIN_SHADER_PARAMS
@@ -24,6 +25,11 @@ SHADER_INIT_PARAMS() {
     SET_FLAGS2(MATERIAL_VAR2_NEEDS_TANGENT_SPACES);
 }
 SHADER_FALLBACK {
+    if (!Addon::valid(Addon::read(params[LOWLIGHTLIFT]), Compact::CoverageFirst + Compact::CoverageOffset)) {
+        Warning("Gmod-lilToon: invalid addon binding %.96s, requesting native fallback.\n",
+                params[LOWLIGHTLIFT]->GetStringValue());
+        return "VertexLitGeneric";
+    }
     if (g_pHardwareConfig->GetDXSupportLevel() < 95 || g_pHardwareConfig->NumPixelShaderConstants() < 32 ||
         g_pHardwareConfig->NumVertexShaderConstants() < 236)
         return "VertexLitGeneric";
@@ -87,6 +93,9 @@ SHADER_INIT {
         LoadTexture(GLITTERCOLORTEX, TEXTUREFLAGS_SRGB);
 }
 SHADER_DRAW {
+    const auto binding = Addon::read(params[LOWLIGHTLIFT]);
+    if (!binding.name)
+        return;
     bool rawBC = params[UNITYBC]->GetIntValue() != 0;
     const bool first = params[USEBUMPMAP]->GetIntValue() && params[BUMPMAP]->IsTexture();
     const bool second = params[USEBUMP2NDMAP]->GetIntValue() && params[BUMP2NDMAP]->IsTexture();
@@ -242,7 +251,7 @@ SHADER_DRAW {
             materialState(pShaderShadow, pass, prepass, preCutoff, params[PREMULTIPLY]->GetIntValue() != 0,
                           params[TRANSPARENTZWRITE]->GetIntValue() != 0);
             pShaderShadow->SetVertexShader("lilsrc_model_vs30", 0);
-            pShaderShadow->SetPixelShader("lilsrc_surface_ps30", 0);
+            pShaderShadow->SetPixelShader(binding.shader(), 0);
         }
         DYNAMIC_STATE {
             pShaderAPI->SetDefaultState();
@@ -385,7 +394,7 @@ SHADER_DRAW {
                 set(71, view[1], view[5], view[9], 0);
             }
             set(72, f(BUMPSCALE), f(SHADOWSTRENGTH), f(MATCAPZROTCANCEL), f(MATCAPSHADOWMASK));
-            set(73, f(MONOCHROMELIGHTING), f(ASUNLIT), f(LOWLIGHTLIFT), splitCube ? f(REFLECTIONCUBERANGE) : 0);
+            set(73, f(MONOCHROMELIGHTING), f(ASUNLIT), binding.lift, splitCube ? f(REFLECTIONCUBERANGE) : 0);
             auto vector = [&](int reg, int id) {
                 float value[4] = {};
                 params[id]->GetVecValue(value, 4);
@@ -521,7 +530,7 @@ SHADER_DRAW {
                                 : layout ? LayerLayout::program(layout, glitter, edges)
                                          : base + (sharedMetal ? 64 + 16 * edges + 8 * glitter
                                                                : 32 * edges + 16 * glitter + 8 * reflection);
-            pixels.submit(pShaderAPI, Compact::surfaceIndex(program, effects));
+            pixels.submit(pShaderAPI, Compact::surfaceIndex(program, effects), binding.pass(prepass));
         }
         Draw();
     };

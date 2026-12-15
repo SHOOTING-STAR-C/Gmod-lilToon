@@ -1,5 +1,4 @@
 """Compile the same C++ material row calculations offline with no engine or renderer."""
-from pathlib import Path
 import re
 import struct
 import subprocess
@@ -9,10 +8,14 @@ from .paths import NATIVE
 def capture(compiler, env, out, sources):
     s=(NATIVE/'lil_model.cpp').read_text()
     pre=s.split('BEGIN_SHADER(')[0].replace('#include "shaderlib/cshader.h"','').replace('#include "mathlib/vmatrix.h"','')
+    pre=pre.replace('#include "addon.h"', '')
     s=s.split('SHADER_DRAW {')[1].split('#include "outline_pass.inc"')[0]
     s=s[:s.index('        SHADOW_STATE')]+'        {\n            PixelBlock pixels{}; if(style.selected())uploadStyle(&pixels, params, fields, style, cap, cap2);\n'+s[s.index('            if (layout) {\n                LayerConstants'):]
     s=s[:s.index('            pShaderAPI->SetPixelShaderStateAmbient')] + s[s.index('            int base = 96'):]
     s=s.replace('Draw();','').replace('pShaderShadow','false').replace('profileBlock.','pShaderAPI->')
+    s=s[s.index("    bool rawBC ="):]
+    s=s.replace("binding.lift","f(LOWLIGHTLIFT)")
+    s=s.replace(", binding.pass(prepass)", "")
     src=r'''
     #include <cstdio>
     #include <algorithm>
@@ -41,7 +44,11 @@ def capture(compiler, env, out, sources):
     #define ComputeModulationColor(...) ((void)0)
     #define GammaToLinear(x) (x)
     #define IS_FLAG_SET(id) (params[id]->GetIntValue())
+    struct Pass { int program; float data[148][4]; };
+    static_assert(sizeof(Pass)==4+148*16);
     struct IShaderDynamicAPI{
+     Pass passes[2];
+     int count=0;
      void GetMatrix(int,float *v){for(int i=0;i<16;i++)v[i]=float(i%5==0);}
      void GetWorldSpaceCameraPosition(float*){}
      void SetVertexShaderConstant(int,const float*){}
@@ -54,7 +61,11 @@ def capture(compiler, env, out, sources):
      void SetVertexShaderConstant(int,const float*){}
      void GetWorldSpaceCameraPosition(float *){}
      void GetMatrix(int,float *){}
-     void submit(IShaderDynamicAPI*,int i){fwrite(&i,4,1,stdout);fwrite(rows,16,148,stdout);}
+     void submit(IShaderDynamicAPI* api,int i){
+      if(api->count>=2) std::abort();
+      auto &p=api->passes[api->count++];
+      p.program=i;memcpy(p.data,rows,sizeof(rows));
+     }
     };
     enum {MATERIAL_VIEW,BASETEXTURETRANSFORM,MATERIAL_VAR_NOCULL,MATERIAL_VAR_ALPHATEST,MATERIAL_VAR_TRANSLUCENT,
     #define SHADER_PARAM(id,kind,val,help) id,
@@ -69,18 +80,16 @@ def capture(compiler, env, out, sources):
     }
     #include <fcntl.h>
     #include <io.h>
-    int main(){
-     _setmode(_fileno(stdout),_O_BINARY);
-     char line[2048];
+    extern "C" int evaluate(const char *const *entries,int count,Pass *out) noexcept {
+     try {
      IMaterialVar variables[COUNT]; IMaterialVar *params[COUNT];
      for(int i=0;i<COUNT;i++)params[i]=variables+i;
-     while(fgets(line,sizeof(line),stdin)){
     #define SHADER_PARAM(id,kind,val,help) params[id]->read(val,!strcmp(#kind,"SHADER_PARAM_TYPE_TEXTURE"));
     #include "parameters.inc"
     #undef SHADER_PARAM
      for(int i=0;i<5;i++)params[i]->read("0",false);
-     while(fgets(line,sizeof(line),stdin)&&line[0]!='!'){
-     char *value=strchr(line,' ');if(!value)return 2;*value++=0;value[strcspn(value,"\r\n")]=0;
+     for(int i=0;i<count;i++) {
+     const char *line=entries[i*2], *value=entries[i*2+1];
     #define SHADER_PARAM(id,kind,val,help) if(!strcmp(line,#id))params[id]->read(value,!strcmp(#kind,"SHADER_PARAM_TYPE_TEXTURE"));
     #include "parameters.inc"
     #undef SHADER_PARAM
@@ -90,9 +99,30 @@ def capture(compiler, env, out, sources):
      }
      IShaderDynamicAPI api;
      eval(params,&api);
-     int sentinel=-1;fwrite(&sentinel,4,1,stdout);
+     memcpy(out,api.passes,api.count*sizeof(Pass));
+     return api.count;
+     } catch (...) { return -1; }
+    }
+    #ifndef AUTHOR_LIBRARY
+    #include <vector>
+    int main(){
+     _setmode(_fileno(stdout),_O_BINARY);
+     char line[2048];
+     while(fgets(line,sizeof(line),stdin)){
+      std::vector<std::string> tokens;
+      while(fgets(line,sizeof(line),stdin)&&line[0]!='!'){
+       char *value=strchr(line,' ');if(!value)return 2;*value++=0;value[strcspn(value,"\r\n")]=0;
+       tokens.emplace_back(line);tokens.emplace_back(value);
+      }
+      std::vector<const char *> ptr;
+      for(auto &s:tokens)ptr.push_back(s.c_str());
+      Pass out[2];int count=evaluate(ptr.data(),int(ptr.size()/2),out);
+      if(count<1)return 3;
+      fwrite(out,sizeof(Pass),count,stdout);
+      int sentinel=-1;fwrite(&sentinel,4,1,stdout);
      }
     }
+    #endif
     '''
     (out/'profile.cpp').write_text(src)
     cl=compiler
@@ -119,38 +149,3 @@ def capture(compiler, env, out, sources):
         yield passes
     if offset!=len(result):
         raise ValueError("Unexpected profile records")
-
-
-def profiles(compiler, env, out, material_dirs):
-    from .contract import PS_COUNT, surface_options
-    from .paths import MATERIALS
-
-    files=set(MATERIALS.glob("*.vmt"))
-    for root in material_dirs:
-        if not root.is_dir():
-            raise ValueError(root)
-        files.update(root.rglob("*.vmt"))
-    authored=[]
-    for path in sorted(files):
-        s=path.read_text(encoding='utf-8-sig')
-        if s.lstrip().startswith('"Gmod-lilToon"'):
-            authored.append(s)
-    references=[]
-    for i in range(PS_COUNT):
-        opts=surface_options(i)
-        values={}
-        for flag,key in (('MATCAP','matcaptex'),('CAP2','matcap2ndtex'),('BUMP','bumpmap'),
-                         ('GLITTER','useglitter'),('REFLECTION','usereflection'),('EDGES','userim'),
-                         ('SHARED_METAL','metallicfromreflection'),('LAYER_LAYOUT','usemain2ndtex'),
-                         ('MAIN_DETAIL','alphamaskmode'),('STYLE','shadowstrengthmask')):
-            if opts.get(flag):
-                values[key]=1
-        references.append('\n'.join('"$%s" "%s"'%(k,v) for k,v in values.items()))
-    data=list(capture(compiler,env,out,references+authored))
-    groups=[[passes[0][1]] for passes in data[:PS_COUNT]]
-    for passes in data[PS_COUNT:]:
-        for program,rows in passes:
-            groups[program].insert(0,rows)
-    print(f"PS32: {len(authored)} authored VMTs, {len(groups)} logical programs")
-    return groups
-

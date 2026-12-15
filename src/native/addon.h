@@ -1,0 +1,66 @@
+#pragma once
+#include <charconv>
+#include "addon_abi.inc"
+
+// VMT wire format: scalar|d1|LLLLSSSSPPPPQQQQ|glt_<ABI>_<digest>_ps30
+// Logical programs L,P -> dynamic combos S,Q (ffff0000 = absent prepass).
+// Only compiled addon bindings are accepted.
+namespace Addon {
+struct Route {
+    int logical = -1;
+    int slot = 0;
+};
+struct Binding {
+    const char *name = nullptr;
+    float lift = 0;
+    Route main, pre;
+    bool invalid = false;
+    const char *shader() const {
+        return name && !strcmp(name, LIL_CORE_KEY) ? "lilsrc_surface_ps30" : name;
+    }
+    Route pass(bool depth) const { return depth ? pre : main; }
+};
+inline Binding read(IMaterialVar *v) {
+    if (v->GetType() != MATERIAL_VAR_TYPE_STRING)
+        return {};
+    const char *p = v->GetStringValue();
+    const char *end = p + strlen(p);
+    Binding b;
+    auto number = std::from_chars(p, end, b.lift);
+    if (number.ptr == end)
+        return {};
+    b.invalid = true;
+    constexpr char prefix[] = "glt_" LIL_ADDON_ABI "_";
+    constexpr int head = sizeof(prefix) - 1;
+    p = number.ptr;
+    if (number.ec != std::errc{} || end - p != 4 + 16 + 1 + head + 16 + 5 ||
+        memcmp(p, "|d1|", 4) || p[20] != '|' || memcmp(p + 21, prefix, head) ||
+        memcmp(end - 5, "_ps30", 5))
+        return b;
+    auto field = [](const char *s, int &value) {
+        auto r = std::from_chars(s, s + 4, value, 16);
+        return r.ec == std::errc{} && r.ptr == s + 4 && value >= 0;
+    };
+    if (!field(p + 4, b.main.logical) || !field(p + 8, b.main.slot) ||
+        !field(p + 12, b.pre.logical) || !field(p + 16, b.pre.slot))
+        return b;
+    for (const char *q = end - 21; q < end - 5; ++q)
+        if (!(*q >= '0' && *q <= '9') && !(*q >= 'a' && *q <= 'f'))
+            return b;
+    b.name = p + 21;
+    b.invalid = false;
+    return b;
+}
+// Registry owns the mounted-file check. Never call it from the draw loop.
+int comboCount(const char *name, const char *shader);
+inline bool valid(const Binding &b, int limit) {
+    if (b.invalid || !b.name)
+        return false;
+    const char *shader = b.shader();
+    const int count = comboCount(b.name, shader);
+    const int reserved = shader == b.name ? 0 : 4;
+    return b.main.logical < limit && b.main.slot > reserved && b.main.slot < count &&
+           ((b.pre.logical == 65535 && b.pre.slot == 0) ||
+            (b.pre.logical < limit && b.pre.slot > reserved && b.pre.slot < count));
+}
+} // namespace Addon

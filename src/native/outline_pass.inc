@@ -123,7 +123,11 @@ if (params[USEOUTLINE]->GetIntValue() && params[OUTLINEWIDTH]->GetFloatValue() >
             pixels.SetPixelShaderConstant(136, &data[0][0], 7);
         }
         const int program = pack.extended ? Compact::OutlineExtended : CharacterStyle::OutlinePS;
-        pixels.submit(pShaderAPI, Compact::surfaceIndex(program, pass.detail(false, true)));
+        // Shared VCS slots 1..4 mirror tools.lib.builtin.OUTLINES. All rows are live.
+        const bool coverage = pass.detail(false, true);
+        const int logical = Compact::surfaceIndex(program, coverage);
+        const int slot = 1 + int(pack.extended) + 2 * int(coverage);
+        pixels.submit(pShaderAPI, logical, {logical, slot});
     }
     Draw();
 }

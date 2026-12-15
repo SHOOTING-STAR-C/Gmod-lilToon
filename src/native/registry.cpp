@@ -1,9 +1,15 @@
 // Original narrow ShaderDLL004 adapter. No VMaterialSystem082->080 cast/alias.
 // ABI order verified from Valve's own SDK shaderlib.lib CShaderDLL vtable.
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
 #include "shaderlib/cshader.h"
 #include "tier1/tier1.h"
 #include "tier1/interface.h"
 #include <stdio.h>
+#include <vector>
+#include "filesystem.h"
+#include "addon_files.inc"
 
 class IShaderSystem;
 IMaterialSystemHardwareConfig *g_pHardwareConfig = 0;
@@ -45,37 +51,29 @@ class Registry final : public IShaderDLL, public ShaderRegistry004 {
             return false;
         // Do not register the SDK library's duplicate engine ConVars. GMod's
         // ConVar ABI differs; material shaders here need no private ConVars.
-        connected = true;
-        FILE *f = fopen("lilsource_library_load.log", "a");
-        if (f) {
-            fprintf(f, "Gmod-lilToon ShaderDLL004 connected, shader count=%d\n", count);
-            fclose(f);
+        Addon::files = static_cast<IBaseFileSystem *>(factory(BASEFILESYSTEM_INTERFACE_VERSION, nullptr));
+        if (!Addon::files) {
+            // The material factory may expose only shader interfaces. Ask the
+            // already loaded filesystem for the same public SDK interface.
+            HMODULE module = GetModuleHandleW(L"filesystem_stdio.dll");
+            auto get = module ? reinterpret_cast<CreateInterfaceFn>(GetProcAddress(module, "CreateInterface")) : nullptr;
+            if (get)
+                Addon::files = static_cast<IBaseFileSystem *>(get(BASEFILESYSTEM_INTERFACE_VERSION, nullptr));
         }
+        ++Addon::generation;
+        connected = true;
         return true;
     }
     void DisconnectNew(bool materialSystem) override {
         connected = false;
+        Addon::files = nullptr;
+        ++Addon::generation;
         g_pHardwareConfig = 0;
         g_pConfig = 0;
         g_pSLShaderSystem = 0;
     }
-    int ShaderCount() const override {
-        FILE *f = fopen("lilsource_library_load.log", "a");
-        if (f) {
-            fprintf(f, "ShaderCount queried=%d\n", count);
-            fclose(f);
-        }
-        return count;
-    }
-    IShader *GetShader(int i) override {
-        IShader *shader = i >= 0 && i < count ? shaders[i] : 0;
-        FILE *f = fopen("lilsource_library_load.log", "a");
-        if (f) {
-            fprintf(f, "GetShader %d = %s\n", i, shader ? shader->GetName() : "NULL");
-            fclose(f);
-        }
-        return shader;
-    }
+    int ShaderCount() const override { return count; }
+    IShader *GetShader(int i) override { return i >= 0 && i < count ? shaders[i] : nullptr; }
     bool ConnectOld(CreateInterfaceFn f) override { return ConnectNew(f, false); }
     void DisconnectOld() override { DisconnectNew(false); }
 };
