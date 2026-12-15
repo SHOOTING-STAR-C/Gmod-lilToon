@@ -103,6 +103,22 @@ class ManagerTests(unittest.TestCase):
                 if present:
                     self.assertEqual(digest(path), sha)
 
+    def test_author_release_package(self):
+        with zipfile.ZipFile(DIST / "Gmod-lilToon-author.zip") as z:
+            names = set(z.namelist())
+            self.assertIsNone(z.testzip())
+            for name in ("liltoon-vcs.exe", "packed.schema.json", "材质开发文档/README.md"):
+                self.assertIn(name, names)
+            self.assertIn("材质开发文档/docs/addon-vcs.md", names)
+            self.assertTrue(any(name.startswith("材质开发文档/src/materials/") for name in names))
+            self.assertIn("LICENSE-lilToon.txt", names)
+            self.assertNotIn("manage.ps1", names)
+            self.assertNotIn("Gmod-lilToon-core.zip", names)
+        with zipfile.ZipFile(DIST / "Gmod-lilToon-setup.zip") as z:
+            names = z.namelist()
+            self.assertIn("Gmod-lilToon-core.zip", names)
+            self.assertFalse(any(name.startswith("材质开发文档/") for name in names))
+
     def test_release_and_shortcuts(self):
         self.assertFalse(any("liltoon_runtime" in key or "lua/liltoon/" in key for key in self.files))
         for path in (ROOT / "manager").iterdir():

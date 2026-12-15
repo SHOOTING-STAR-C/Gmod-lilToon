@@ -21,7 +21,7 @@ from lib.contract import (
 )
 from lib.paths import BUILD, PAYLOAD, game_root
 from lib.vcs import blob_bytes, unpack
-from lib.ps32 import ALLOWED, inspect
+from lib.ps32 import ALLOWED, inspect, live_rows, link, AMBIENT
 
 
 def disassemble(fn, code):
@@ -45,10 +45,17 @@ def main():
     fn.restype = c.c_long
     path = args.payload / "garrysmod/shaders/fxc/lilsrc_surface_ps30.vcs"
     programs = unpack(path.read_bytes(), token=0xFFFF0300)
-    if len(programs) < PS_COUNT:
-        raise ValueError("Missing PS32 variants")
+    for slot, code in programs.items():
+        if not inspect(code)[0] <= ALLOWED:
+            raise ValueError(f"Shared slot {slot} exceeds the engine cache")
+    # The runtime ships only shared slots. Check every offline template as well.
+    programs = unpack((BUILD / "reference_ps30.vcs").read_bytes(), count=PS_COUNT, token=0xFFFF0300)
     stats = []
-    for index, code in programs.items():
+    for index, raw in programs.items():
+        parsed = inspect(raw)
+        live = live_rows(index, parsed[0])
+        fixed = dict.fromkeys(parsed[0].difference(AMBIENT, live), (0,) * 4)
+        code = link(parsed, live, fixed)
         asm = disassemble(fn, code)
         if not inspect(code)[0] <= ALLOWED:
             raise ValueError(f"PS {index} exceeds the engine cache")

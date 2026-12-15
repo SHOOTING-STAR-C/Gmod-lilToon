@@ -9,7 +9,7 @@ import tempfile
 import time
 from pathlib import Path
 
-from build import compile_library
+from build import compile_library, compiler_environment
 
 from .lib.contract import parameters
 from .lib.paths import BUILD, LILSOURCE_SDK, NATIVE, PAYLOAD, ROOT, VSDEVCMD, game_root
@@ -115,7 +115,7 @@ def probe(game, root, total, sdk, compiler, release):
     names = [parameters()[i - len(BUILTINS)].name if i < start else f"PROBE{i}" for i in fields]
     cpp = src / "lil_model.cpp"
     code = cpp.read_text(encoding="utf8")
-    marker = "pShaderAPI->SetPixelShaderConstant(64, color);"
+    marker = "pixels.SetPixelShaderConstant(64, color);"
     assert code.count(marker) == 1
     hook = """
     static int recorded=0;
@@ -257,15 +257,26 @@ def main():
         print("Isolated game:", root, flush=True)
         prepare(game, root)
         fields, samples = probe(game, root, args.total, sdk, args.vsdevcmd, args.release)
+        from .lib import vcs
+        from .lib.builtin import bind
+        from .lib.profile_rows import capture
+
+        readout = None
         if not args.surface:
-            from .lib import vcs
             from .lib.paths import SHADERS
 
             vcs.configure(game, sdk)
-            code = b"float4 tint:register(c64); float4 main():COLOR0{return float4(tint.xyz,1);}"
-            ps = vcs.compile_shader(SHADERS / "surface_ps30.hlsl", "ps_3_0", {}, code=code)
-            fxc = root / "garrysmod/shaders/fxc/lilsrc_surface_ps30.vcs"
-            fxc.write_bytes(vcs.pack([ps] * len(vcs.unpack(fxc.read_bytes())), code))
+            code = b"float4 tint:register(c6); float4 main():COLOR0{return float4(tint.xyz,1);}"
+            readout = vcs.compile_shader(SHADERS / "surface_ps30.hlsl", "ps_3_0", {}, code=code)
+        inputs = sorted((root / "garrysmod/materials/lilcheck").glob("*.vmt"))
+        texts = [f.read_text() for f in inputs]
+        records = capture(*compiler_environment(args.vsdevcmd), BUILD, texts)
+        programs = vcs.unpack((BUILD / "reference_ps30.vcs").read_bytes())
+        abi = (BUILD / "templates.bin").read_bytes()[:12].decode()
+        key, packed, outputs = bind(abi, programs, texts, records, readout=readout)
+        (root / "garrysmod/shaders/fxc" / (key + ".vcs")).write_bytes(packed)
+        for f, text in zip(inputs, outputs, strict=True):
+            f.write_text(text)
         binary = root / "bin/win64/gmod.exe"
         flags = "-language english -game garrysmod -insecure -noaddons -noworkshop -nojoy -novid -dev +developer 2 +mat_queue_mode 0 +volume 0 -windowed -w 640 -h 480 -condebug +sv_lan 1 +maxplayers 1 +map gm_flatgrass".split()
         if args.release:
@@ -371,7 +382,8 @@ def main():
                     result[name + "_colors"] = len(palette)
                     if len(palette) < 32 or any(c == (255, 0, 255) and n > 16 for n, c in palette):
                         raise RuntimeError("Blank or missing texture: " + name)
-            if "Gmod-lilToon:" in (root / "garrysmod/console.log").read_text(errors="ignore"):
+            if any("Gmod-lilToon:" in line and "Gmod-lilToon: mounted " not in line
+                   for line in (root / "garrysmod/console.log").read_text(errors="ignore").splitlines()):
                 raise RuntimeError("Unexpected shader warning")
             print(result)
             (report / "255.json").write_text(json.dumps(result, indent=2))

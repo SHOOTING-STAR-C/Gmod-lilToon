@@ -162,7 +162,10 @@ class ShaderContractTests(unittest.TestCase):
         self.assertIn('#include "parameters.inc"', source)
         for stage in ("model_vs30", "surface_ps30"):
             self.assertTrue((SHADERS / (stage + ".hlsl")).is_file())
-            self.assertIn('"lilsrc_' + stage + '"', source)
+            owner = source if stage == "model_vs30" else (NATIVE / "outline_pass.inc").read_text()
+            self.assertIn('"lilsrc_' + stage + '"', owner)
+        self.assertIn("SetPixelShader(binding.shader(), 0)", source)
+        self.assertNotIn('"lilsrc_surface_ps30"', source)
         pixel = (SHADERS / "surface_ps30.hlsl").read_text(encoding="utf8")
         samplers = [int(i) for i in re.findall(r"register\(s(\d+)\)", pixel)]
         self.assertEqual(sorted(samplers), list(range(11)))

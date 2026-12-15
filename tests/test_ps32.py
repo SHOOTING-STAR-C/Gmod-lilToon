@@ -4,6 +4,9 @@ from tools.lib.ps32 import ALLOWED, AMBIENT, SLOTS, inspect, link
 from tools.lib.paths import BUILD, PAYLOAD
 from tools.lib.vcs import unpack
 import re
+import struct
+from tools.lib.builtin import OUTLINES
+from tools.lib.ps32 import live_rows, specialize
 
 
 class RegisterTests(unittest.TestCase):
@@ -18,48 +21,56 @@ class RegisterTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             link(({86, 87}, {}, []), [86], {})
 
-    @unittest.skipUnless((BUILD / "ps32_plans.inc").is_file(), "Run build.py first")
+    @unittest.skipUnless((BUILD / "templates.bin").is_file(), "Run build.py first")
     def test_linked_programs(self):
         source = unpack((BUILD / "reference_ps30.vcs").read_bytes())
-        target = unpack((PAYLOAD / "garrysmod/shaders/fxc/lilsrc_surface_ps30.vcs").read_bytes())
-        header = (BUILD / "ps32_plans.inc").read_text()
-        offsets = list(map(int, header.split("{", 1)[1].split("}")[0].split(",")))
-        plans = re.findall(r"^\{(\d+),(\d+),(\d+),(\d+),\{([,\d]*)\}\},$", header, re.M)
-        fixed = re.findall(r"^\{(\d+),\{(0x[0-9a-fxu,]+)\}\},$", header, re.M)
-        self.assertEqual(len(offsets), len(source) + 1)
-        self.assertEqual(len(plans), len(target))
-        visited = set()
+        shared = unpack((PAYLOAD / "garrysmod/shaders/fxc/lilsrc_surface_ps30.vcs").read_bytes())
+        self.assertLess(len(shared), 32)
+        for slot, logical in enumerate((0, *OUTLINES)):
+            self.assertEqual(shared[slot], specialize(logical, inspect(source[logical])))
+        header = (BUILD / "addon_live.inc").read_text()
+        layouts = re.findall(r"^\{(\d+),\{([,\d]*)\}\},$", header, re.M)
+        self.assertEqual(len(layouts), len(source))
+        library = (BUILD / "templates.bin").read_bytes()
+        self.assertEqual(struct.unpack_from("<I", library, 12)[0], len(source))
+        pos = 16
         for program, original in source.items():
             required, literals, ops = inspect(original)
-            for index in range(offsets[program], offsets[program + 1]):
-                slot, start, size, count, data = plans[index]
-                slot, start, size, count = map(int, (slot, start, size, count))
-                live = [int(x) for x in data.split(",") if x]
-                self.assertEqual(len(live), count)
-                self.assertLessEqual(count, 22)
-                constants = {int(k): tuple(int(x[:-1], 16) for x in v.split(","))
-                             for k, v in fixed[start:start + size]}
-                physical, defs, linked = inspect(target[slot])
-                self.assertTrue(physical <= ALLOWED)
-                self.assertEqual(required - set(AMBIENT) - set(live), set(constants))
-                self.assertFalse(set(live) & set(constants))
-                self.assertEqual(len(ops), len(linked))
-                routing = dict(zip(AMBIENT, range(6)))
-                routing.update(zip(live, SLOTS))
-                values = {**literals, **constants}
-                for (before, positions), (after, mapped) in zip(ops, linked):
-                    if before == after and not positions:
-                        continue
-                    self.assertEqual(positions, mapped)
-                    expected = list(before)
-                    for pos in positions:
-                        old, new = before[pos] & 2047, after[pos] & 2047
-                        if old in values:
-                            self.assertEqual(defs[new], values[old])
-                        else:
-                            self.assertEqual(routing[old], new)
-                        expected[pos] = (before[pos] & ~2047) | new
-                    self.assertEqual(tuple(expected), after)
-                visited.add(slot)
-        self.assertEqual(visited, set(target))
-
+            count, data = layouts[program]
+            live = [int(x) for x in data.split(",") if x]
+            self.assertEqual(len(live), int(count))
+            self.assertEqual(live, live_rows(program, required))
+            self.assertLessEqual(len(live), 22)
+            size, patches = struct.unpack_from("<II", library, pos)
+            pos += 8
+            records = list(struct.iter_unpack("<II", library[pos:pos + 8 * patches]))
+            pos += 8 * patches
+            code = bytearray(library[pos:pos + size])
+            pos += size
+            constants = {}
+            for row, offset in records:
+                constants[row] = (row, row + 1, row + 2, row + 3)
+                struct.pack_into("<4I", code, offset, *constants[row])
+            self.assertEqual(code, link((required, literals, ops), live, constants))
+            physical, defs, linked = inspect(code)
+            self.assertTrue(physical <= ALLOWED)
+            self.assertEqual(required - set(AMBIENT) - set(live), set(constants))
+            self.assertFalse(set(live) & set(constants))
+            self.assertEqual(len(ops), len(linked))
+            routing = dict(zip(AMBIENT, range(6)))
+            routing.update(zip(live, SLOTS))
+            values = {**literals, **constants}
+            for (before, positions), (after, mapped) in zip(ops, linked):
+                if before == after and not positions:
+                    continue
+                self.assertEqual(positions, mapped)
+                expected = list(before)
+                for operand in positions:
+                    old, new = before[operand] & 2047, after[operand] & 2047
+                    if old in values:
+                        self.assertEqual(defs[new], values[old])
+                    else:
+                        self.assertEqual(routing[old], new)
+                    expected[operand] = (before[operand] & ~2047) | new
+                self.assertEqual(tuple(expected), after)
+        self.assertEqual(pos, len(library))
