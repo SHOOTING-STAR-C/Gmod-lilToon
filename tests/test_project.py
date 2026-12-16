@@ -134,7 +134,7 @@ class ShaderContractTests(unittest.TestCase):
 
     def test_public_name(self):
         source = (NATIVE / "lil_model.cpp").read_text(encoding="utf8")
-        self.assertEqual(source.count("BEGIN_SHADER("), 1)
+        self.assertEqual(source.count("__BEGIN_SHADER_INTERNAL(LilShaderBase, GmodLilToon,"), 1)
         self.assertIn('s_Name = "Gmod-lilToon"', source)
         self.assertIn('"Gmod-lilToon"', (MATERIALS / "demo.vmt").read_text(encoding="utf8"))
 

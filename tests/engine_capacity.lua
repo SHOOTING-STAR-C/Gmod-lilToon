@@ -11,6 +11,14 @@ local function check()
     local rt = GetRenderTarget("lilcheck",128,128)
     for _,name in ipairs({"one","two"}) do
         local mat = Material((string.sub(name,-5)=="_demo" and "lilsource/" or "lilcheck/")..name)
+        if name=="one" and file.Exists("materials/lilcheck/native/one.vmt","GAME") then
+            local base = mat:GetTexture("$basetexture")
+            assert(base and base:GetName()=="lilcheck/white", "cutout lost its base texture")
+            assert(mat:GetString("$fallbackmaterial")=="lilcheck/native/one", "missing fallback")
+            assert(bit.band(mat:GetInt("$flags") or 0, 256)~=0, "alpha test disabled")
+            assert(math.abs((mat:GetFloat("$alphatestreference") or 0)-0.35)<0.001, "wrong cutoff")
+            result.cutout_fallback = true
+        end
         table.insert(result.counts,table.Count(mat:GetKeyValues()))
         table.insert(result.bias,mat:GetString("$outlinezbias") or "nil")
         local row = {}

@@ -7,7 +7,8 @@
 #include "compact_layout.h"
 #include "addon.h"
 
-BEGIN_SHADER(GmodLilToon, "Three toon shadow bands, dual MatCap, reflection, rim and glitter")
+#include "shader_base.h"
+__BEGIN_SHADER_INTERNAL(LilShaderBase, GmodLilToon, "Three toon shadow bands, dual MatCap, reflection, rim and glitter", 0)
 BEGIN_SHADER_PARAMS
 #include "parameters.inc"
 END_SHADER_PARAMS
@@ -15,7 +16,7 @@ END_SHADER_PARAMS
 #include "packed_inputs.inc"
 #include "surface_state.inc"
 #include "style_inputs.inc"
-// BEGIN_SHADER requires a C++ namespace identifier. SHADER_INIT resolves
+// The SDK macro requires a C++ namespace identifier. SHADER_INIT resolves
 // this class member for GetName(), so VMTs use the exact hyphenated name.
 static constexpr const char *s_Name = "Gmod-lilToon";
 SHADER_INIT_PARAMS() {

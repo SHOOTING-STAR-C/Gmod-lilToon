@@ -21,6 +21,12 @@ from tools.probe_capacity import expanded
 
 
 class CapacityTests(unittest.TestCase):
+    def test_cutout_fallback_slots(self):
+        # StudioRender queries these by name in the alpha-tested depth pass.
+        self.assertEqual(BUILTINS[6:9], ["BASETEXTURE", "FRAME", "BASETEXTURETRANSFORM"])
+        self.assertEqual(BUILTINS[10], "FALLBACKMATERIAL")
+        self.assertIn("ALPHATESTREFERENCE", {p.name for p in parameters()})
+
     def test_outline(self):
         self.assertEqual(pack({"_OutlineZBias": -0.25}), "-0.25")
         self.assertEqual(

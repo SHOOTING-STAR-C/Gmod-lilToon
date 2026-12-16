@@ -14,7 +14,7 @@
 ## 原生调用路径
 
 1. [registry.cpp](../src/native/registry.cpp) 通过 `CreateInterface` 暴露 `ShaderDLL004`，向引擎注册 `Gmod-lilToon`。连接时请求 `MaterialSystemHardwareConfig012`、`VMaterialSystemConfig002` 和 `ShaderSystem002`。接口顺序涉及 ABI，改之前先做隔离加载验证。
-2. [parameters.inc](../src/native/parameters.inc) 声明了 242 个自定义参数。加上 SDK 内置变量，DLL 一共暴露 255 个。导出器、预览和参数文档读的都是同一份声明。
+2. [parameters.inc](../src/native/parameters.inc) 声明了 242 个自定义参数，加上 13 个基础槽位共 255 项。[shader_base.h](../src/native/shader_base.h) 将未使用的手电筒动画帧槽位注册为字符串 `$fallbackmaterial`，保留基础纹理帧 `$frame` 和所有自定义参数的索引。导出器、预览和参数文档共用自定义参数声明。
 3. [lil_model.cpp](../src/native/lil_model.cpp) 的 `SHADER_INIT_PARAMS` 先用[声明值](../src/native/material_defaults.inc)初始化没定义的标量和向量，再设模型光照、硬件蒙皮和切线标记。`SHADER_INIT` 加载纹理。DX 支持级别低于 95 时声明回退到 `VertexLitGeneric`，回退以后扩展效果都没了。
 4. `SHADOW_STATE` 定顶点格式、采样器、sRGB 读写、剔除、混合和深度状态。`DYNAMIC_STATE` 绑定纹理、相机、时间、材质值和场景光源，并选好程序编号。
 5. 不开描边的不透明材质画一次。透明且 `$precutoff` 非负时，默认先画一遍只写深度的正面预绘，再画透明层。描边宽度非零时，表面画完再追加一次外壳绘制。每次绘制只选一份顶点程序和一份像素程序。

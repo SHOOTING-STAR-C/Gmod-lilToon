@@ -7,7 +7,7 @@ from .paths import NATIVE
 
 def capture(compiler, env, out, sources):
     s=(NATIVE/'lil_model.cpp').read_text()
-    pre=s.split('BEGIN_SHADER(')[0].replace('#include "shaderlib/cshader.h"','').replace('#include "mathlib/vmatrix.h"','')
+    pre=s.split('#include "shader_base.h"')[0].replace('#include "shaderlib/cshader.h"','').replace('#include "mathlib/vmatrix.h"','')
     pre=pre.replace('#include "addon.h"', '')
     s=s.split('SHADER_DRAW {')[1].split('#include "outline_pass.inc"')[0]
     s=s[:s.index('        SHADOW_STATE')]+'        {\n            PixelBlock pixels{}; if(style.selected())uploadStyle(&pixels, params, fields, style, cap, cap2);\n'+s[s.index('            if (layout) {\n                LayerConstants'):]

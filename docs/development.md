@@ -44,7 +44,11 @@ python -B -m unittest discover -s tests -v
 
 ## 验证参数容量
 
-实测下来，Windows x64 GMod 在原生注册、材质解析、Lua 查找这几处的限制还不一样。正式构建和打包前的[接口检查](../tools/lib/registration.py)要求总数不超过 **255**，也就是 13 个继承项加 242 个自定义项。[兼容测试](../tests/test_capacity.py)把旧的名称、类型和顺序都钉住了。
+Windows x64 GMod 的**材质解析总数**必须控制在 **255** 以内。当前 DLL 使用 13 个基础槽位和 242 个自定义槽位。[接口检查](../tools/lib/registration.py)核对槽位名称及回退路径的类型，[兼容测试](../tests/test_capacity.py)检查自定义参数的名称、类型和顺序。
+
+引擎还会把 VMT 中的未注册变量追加到参数表。旧版把 `$fallbackmaterial` 追加为第 256 项，8 位计数归零。此时即使材质能显示，投射灯绘制 Alpha Test 模型的阴影深度时也可能因查不到 `$basetexture` 而崩溃。现在 [LilShaderBase](../src/native/shader_base.h) 用闲置的 `$flashlighttextureframe` 槽位注册回退路径。不要在增强 VMT 中另写 `$flashlighttextureframe` 或追加未注册变量。原生回退 VMT 仍按原生着色器的规则编写。
+
+`tools.check_engine --release` 的第一份测试材质同时启用回退和 Alpha Test，检查基础纹理、回退路径、裁切标记及阈值。若要验证投射灯阴影，还需在带阴影的投射灯下绘制该类模型。下表记录改动前的容量测试，已定义的键数会随材质变化。
 
 | 总数 | 实测结果 |
 |---:|---|

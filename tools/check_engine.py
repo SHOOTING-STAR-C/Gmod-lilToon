@@ -154,6 +154,17 @@ def probe(game, root, total, sdk, compiler, release):
         body = "\n".join(f'"${key}" "{value}"' for key, value in zip(keys, values))
         if release:
             body += '\n"$maincolor" "[' + " ".join(map(str, values[1:])) + ' 1]"'
+            if name == "one":
+                # Include the author-required fallback key in a real cutout.
+                # An unregistered 256th key breaks even $basetexture lookup.
+                native_dir = materials / "native"
+                native_dir.mkdir()
+                (native_dir / "one.vmt").write_text(
+                    '"VertexLitGeneric"\n{\n"$model" "1"\n"$basetexture" "lilcheck/white"\n}\n',
+                    encoding="utf8",
+                )
+                body += ('\n"$fallbackmaterial" "lilcheck/native/one"'
+                         '\n"$alphatest" "1"\n"$alphatestreference" "0.35"')
         if name == "two":
             body = body.replace('0.375"', '0.375|v1|uv=2,1,0,0|lit=1,0.2,0,1"')
         (materials / (name + ".vmt")).write_text(
@@ -341,6 +352,7 @@ def main():
             if (
                 result.get("values", [])[:2] != samples
                 or result.get("shaders") != ["Gmod-lilToon"] * 8
+                or not result.get("cutout_fallback")
             ):
                 raise RuntimeError(f"Release VMT mismatch: {result}")
             if not all(result["counts"]) or any(

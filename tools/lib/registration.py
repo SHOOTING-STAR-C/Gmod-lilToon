@@ -5,7 +5,7 @@ import os
 
 BUILTINS = (
     "FLAGS FLAGS_DEFINED FLAGS2 FLAGS_DEFINED2 COLOR ALPHA BASETEXTURE FRAME "
-    "BASETEXTURETRANSFORM FLASHLIGHTTEXTURE FLASHLIGHTTEXTUREFRAME COLOR2 SRGBTINT"
+    "BASETEXTURETRANSFORM FLASHLIGHTTEXTURE FALLBACKMATERIAL COLOR2 SRGBTINT"
 ).split()
 SAFE_TOTAL = 255
 
@@ -19,7 +19,7 @@ def validate_release(custom):
     return n
 
 
-KINDS = {"TEXTURE": 0, "INTEGER": 1, "VEC3": 4, "VEC4": 5, "FLOAT": 7}
+KINDS = {"TEXTURE": 0, "INTEGER": 1, "VEC3": 4, "VEC4": 5, "FLOAT": 7, "STRING": 12}
 
 
 def method(ptr, index, result, *args):
@@ -52,6 +52,10 @@ def verify(game, path, custom):
             actual = name(shader, i)
             if not actual or actual.decode().upper() != expected:
                 raise ValueError(f"Index {i}: expected {expected}, got {actual!r}")
+            if expected == "$FALLBACKMATERIAL" and (
+                kind(shader, i) != KINDS["STRING"] or default(shader, i) != b""
+            ):
+                raise ValueError("Expected an empty string default for $fallbackmaterial")
             if i >= len(BUILTINS):
                 param = custom[i - len(BUILTINS)]
                 if (
