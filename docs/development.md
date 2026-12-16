@@ -42,6 +42,24 @@ python -B -m unittest discover -s tests -v
 
 构建目录里的 `addon_live.inc` 记着固定的实时行布局。用 `LILSOURCE_BUILD` 和 `LILSOURCE_PAYLOAD` 可以把构建目录和打包输出隔开。
 
+玩家安装包从[切换器独立仓库](https://github.com/SHOOTING-STAR-C/Gmod-ShaderSwitcher)下载固定版本的 EXE，并核对 SHA-256。版本和校验值在 `tools/package_core.py` 中维护。首次打包需要联网，已校验的文件会缓存在构建目录。
+
+## 闪退诊断
+
+原生 DLL 从连接材质系统开始，按 DLL 所在的 `bin/win64` 定位游戏根目录。默认开启，日志目录为 `liltoon_logs/`。设置进程环境变量 `LILTOON_LOG=1` 只记事件与异常，设为 0 关闭原生文件日志，取消设置或设为 2 恢复默认。更改后需让游戏进程继承新环境。目录无法写入时保留原有控制台警告。没有启动到连接阶段的崩溃不会产生新日志。
+
+| 文件 | 读法 |
+|---|---|
+| shader.log | 每次最多 4 MiB，预留警告和异常空间。按时间、线程 tid、材质 id 查接口连接、图形模块、VCS 校验、纹理来源、功能开关、回退和异常。init 仅用于参数初始化，可能复用。模块 other 仅表示位于系统目录之外。 |
+| draws.log | 固定 12 KiB，循环保存最近 64 次绘制，按首列序号找最新记录。ms 从日志启动计时。snapshot 表示建立状态，dynamic 表示动态绘制。main、pre、line 分别记录主通道、预绘、描边的逻辑程序/槽位。done 表示回调返回，不能证明 GPU 已完成。 |
+| previous-shader.log、previous-draws.log | 上一次运行的记录。重新启动两次后旧记录会被替换。 |
+
+异常过滤只在本 DLL 的连接、材质初始化、回退和绘制调用内生效。遇到访问冲突时尽量记录 EXCEPTION、异常码、模块及相对偏移、操作和低地址，随后继续交给外层处理。不会替换全局处理器。突然断电、系统强杀、栈耗尽或驱动故障时不保证留下异常行。诊断不改变原有材质槽位或安装清单。
+
+**投射灯阴影排查**　查 cutout 记录中的 registered、baseTexture、cutoff、fallback。registered 是着色器注册数，不能反映引擎追加的未知键。用 `lil_diagnose models/dlascheck/alpha` 可在装有复现材质的客户端单独读回参数。结果写入 `garrysmod/data/liltoon_diagnose.txt`，包括地图、渲染队列、多线程和可见的 DLaS 设置。keys 是能读回的键数，0 表示异常。dlas_max_lights 是上限，不能推算实际投射灯数量。
+
+若 StudioRender 在深度绘制时先于着色器出错，查看管理包 **05-查看状态.cmd** 输出的最近三份 `crashes/*.dmp` 摘要。只读取异常和模块元数据，不读取进程内存。用时间、线程、模块时间戳和偏移比对，避免将其他版本的崩溃归到当前材质。同一个错误码可能有多种成因。
+
 ## 验证参数容量
 
 Windows x64 GMod 的**材质解析总数**必须控制在 **255** 以内。当前 DLL 使用 13 个基础槽位和 242 个自定义槽位。[接口检查](../tools/lib/registration.py)核对槽位名称及回退路径的类型，[兼容测试](../tests/test_capacity.py)检查自定义参数的名称、类型和顺序。

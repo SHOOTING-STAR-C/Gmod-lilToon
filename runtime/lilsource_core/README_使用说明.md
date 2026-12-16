@@ -6,6 +6,8 @@
 
 完整重启游戏，进入本地地图，控制台输入 `lil_status` 查看公共材质识别情况。仅复制这个插件无法安装原生着色器。着色器依赖客户端本机的 DLL 与配套 VCS。卸载模型示例不影响其他使用 Gmod-lilToon 的模型。
 
+输入 `lil_diagnose lilsource/coverage_demo` 可检查指定材质。参数为相对材质名，省略 materials/ 和 .vmt。最近一次结果写入 `garrysmod/data/liltoon_diagnose.txt`。闪退后请保留游戏根目录 `liltoon_logs/` 中的记录，若已重启一次请取带 previous- 前缀的日志。
+
 ## 多层与描边
 
 `lilsource/joint_demo` 演示第一层 MatCap、第二法线、调色、分层遮罩、发光和阴影强度图共同生效。`lilsource/multi_demo` 在此基础上演示四张样式图和 v2 扩展参数。启用闪粉或透明遮罩会各减少一个可借用槽位，超过预算时保留基础图层并报告样式回退。普通描边继续写数字偏移，扩展描边可参考这份示例中的 `$outlinezbias` 整串设置。更换文件时请完全退出游戏，将 DLL、两份 VCS 与示例一同更新。

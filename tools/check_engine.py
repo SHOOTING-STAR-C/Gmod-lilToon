@@ -200,6 +200,7 @@ def probe(game, root, total, sdk, compiler, release):
             '    hook.Remove("PostRender","lilcheck")',
             """    if not previewStarted then
         previewStarted=RealTime()
+        concommand.Run(LocalPlayer(),"lil_diagnose",{"lilcheck/one"},"lilcheck/one")
         concommand.Run(LocalPlayer(),"lil_p1_preview",{},"")
         return
     end
@@ -298,7 +299,8 @@ def main():
         info = subprocess.STARTUPINFO()
         info.dwFlags |= subprocess.STARTF_USESHOWWINDOW
         info.wShowWindow = subprocess.SW_HIDE
-        with subprocess.Popen([str(binary), *flags], cwd=root, startupinfo=info) as proc:
+        with subprocess.Popen([str(binary), *flags], cwd=root, startupinfo=info,
+                              env=dict(os.environ, LILTOON_LOG="2")) as proc:
             try:
                 for _ in range(145):
                     if proc.poll() is not None or (root / "garrysmod/data/lilcheck.txt").exists():
@@ -326,8 +328,10 @@ def main():
             "garrysmod/data/two.png",
             "garrysmod/console.log",
             "garrysmod/data/lilcheck.txt",
+            "garrysmod/data/liltoon_diagnose.txt",
             "draw.tsv",
-            "lilsource_library_load.log",
+            "liltoon_logs/shader.log",
+            "liltoon_logs/draws.log",
         ]:
             if (root / name).exists():
                 shutil.copyfile(root / name, report / f"{args.total}-{Path(name).name}")
@@ -347,6 +351,19 @@ def main():
                     return
                 raise RuntimeError(errors[-1])
         if args.release:
+            diagnosis = (root / "garrysmod/data/liltoon_diagnose.txt").read_text(encoding="utf8")
+            if not all(field in diagnosis for field in ("base=lilcheck/white", "fallback=lilcheck/native/one",
+                                                         "alphaTest=true", "dlas_enabled=")) or "WARN" in diagnosis:
+                raise RuntimeError("Material readback failed, see 255-liltoon_diagnose.txt")
+            events = (root / "liltoon_logs/shader.log").read_text(errors="replace")
+            draws = (root / "liltoon_logs/draws.log").read_text(errors="replace").splitlines()
+            required = ("connect ready", "pack mounted", "hardware dx=", "texture id=", "features id=",
+                        "registered=255 baseTexture=1 cutoff=0.3500 fallback=lilcheck/native/one")
+            if not all(key in events for key in required) or " WARN " in events or "EXCEPTION " in events:
+                raise RuntimeError("Unexpected shader diagnostics, see 255-shader.log")
+            completed = [row for row in draws if " dynamic " in row and "done" in row and "main=" in row]
+            if not completed or any("textures begin " + row.split()[2] + " " not in events for row in completed):
+                raise RuntimeError("Cannot match dynamic draws to initialized materials in 255-draws.log")
             result = json.loads((root / "garrysmod/data/lilcheck.txt").read_text())
             result.update(total=args.total, release=True)
             if (

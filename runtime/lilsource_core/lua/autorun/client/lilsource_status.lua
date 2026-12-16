@@ -9,6 +9,53 @@ concommand.Add("lil_status",function()
     hook.Run("Gmod-lilToonReport")
 end)
 
+-- Read through IMaterial, as StudioRender does independently of the shader.
+-- Never apply the inspected material to a model or change lighting settings.
+concommand.Add("lil_diagnose",function(_,_,args)
+    local name=args[1] or "lilsource/coverage_demo"
+    if #name>240 or name:find("..",1,true) or name:find("[%c:]") or name:find("^[/\\]") then
+        print("[Gmod-lilToon] 请使用 materials/ 下的相对材质名，省略 .vmt。")
+        return
+    end
+    local lines={os.date("%Y-%m-%d %H:%M:%S").." map="..game.GetMap().." material="..name}
+    for _,key in ipairs({"dlas_enabled","dlas_max_lights","dlas_firstperson_shadow","mat_queue_mode",
+                         "studio_queue_mode","gmod_mcore_test","cl_threaded_bone_setup"}) do
+        local setting=GetConVar(key)
+        lines[#lines+1]=key.."="..(setting and tostring(setting:GetInt()) or "unknown")
+    end
+    local function save()
+        file.Write("liltoon_diagnose.txt",table.concat(lines,"\n").."\n")
+    end
+    save()
+    local ok,err=pcall(function()
+        local mat=Material(name)
+        local shader=mat:GetShader()
+        lines[#lines+1]="shader="..tostring(shader)
+        if mat:IsError() or shader~="Gmod-lilToon" then
+            lines[#lines+1]="WARN 材质不可用或使用了其他着色器，请检查路径和回退材质。"
+            return
+        end
+        local count=table.Count(mat:GetKeyValues() or {})
+        lines[#lines+1]="keys="..count
+        if count==0 then
+            lines[#lines+1]="WARN 材质参数不可读，请检查核心版本和 VMT 中的额外变量。"
+            return
+        end
+        local base=mat:GetTexture("$basetexture")
+        local flags=mat:GetInt("$flags")
+        local cutoff=mat:GetFloat("$alphatestreference")
+        lines[#lines+1]="base="..(base and base:GetName() or "nil")
+        lines[#lines+1]="fallback="..tostring(mat:GetString("$fallbackmaterial"))
+        lines[#lines+1]="alphaTest="..tostring(flags and bit.band(flags,256)~=0).." cutoff="..tostring(cutoff)
+        if not base or not flags or (bit.band(flags,256)~=0 and not cutoff) then
+            lines[#lines+1]="WARN 无法读回基础纹理、标记或裁切阈值，请检查阴影深度绘制所需参数。"
+        end
+    end)
+    if not ok then lines[#lines+1]="ERROR "..tostring(err) end
+    save()
+    print("[Gmod-lilToon] garrysmod/data/liltoon_diagnose.txt\n"..table.concat(lines,"\n"))
+end)
+
 -- Two self-contained clientside samples. No world entities or player overrides.
 local preview
 local function sample(frame,x,w,h,name,label)
