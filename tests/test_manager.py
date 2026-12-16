@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 import shutil
+import struct
 import subprocess
 import tempfile
 import unittest
@@ -11,7 +12,7 @@ import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-DIST = ROOT / "build/dist"
+DIST = Path(os.environ.get("LILSOURCE_BUILD", ROOT / "build")) / "dist"
 SHELL = os.environ.get("TEST_POWERSHELL", "powershell.exe")
 DLL = "bin/win64/game_shader_dx9.dll"
 PS_TEST = r"""
@@ -140,6 +141,28 @@ class ManagerTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn(str(self.game), result.stdout.decode("utf8", errors="replace"))
         self.assertFalse((self.game / "artifacts").exists())
+
+    def test_crash_summary(self):
+        # Synthetic MINIDUMP_MODULE_LIST + MINIDUMP_EXCEPTION_STREAM matching
+        # the historical Alpha Test depth-pass signature. No process memory.
+        crashes = self.game / "crashes"
+        crashes.mkdir()
+        data = bytearray(512)
+        struct.pack_into("<4sIII", data, 0, b"MDMP", 0xa793, 2, 32)
+        struct.pack_into("<6I", data, 32, 4, 112, 64, 6, 168, 176)
+        base = 0x7FF800000000
+        struct.pack_into("<IQIIII", data, 64, 1, base, 0x20000, 0, 0x6b1c65a6, 344)
+        struct.pack_into("<I4xI12xQI4xQQ", data, 176, 321, 0xc0000005, base + 0x4356, 2, 0, 0x24)
+        name = r"C:\private\studiorender.dll".encode("utf-16-le")
+        struct.pack_into("<I", data, 344, len(name))
+        data[348:348+len(name)] = name
+        dump = crashes / "alpha2.dmp"
+        dump.write_bytes(data)
+        (crashes / "partial.dmp").write_bytes(data[:31])
+        log = self.call_manager("Status")
+        self.assertIn("0xC0000005 studiorender.dll+0x4356 stamp=0x6b1c65a6 read 0x24 tid=321", log)
+        self.assertNotIn("private", log)
+        self.assertEqual(dump.read_bytes(), data)
 
     def test_parked_conflict(self):
         self.call_manager("Install")

@@ -36,6 +36,90 @@ $paths = @(
 )
 
 
+# Read only exception and module metadata from the local Windows minidump.
+# Do not load modules from the dump or read stack/process memory.
+function Read-CrashSummary([string]$File) {
+    $stream = [IO.File]::Open($File, 'Open', 'Read', 'ReadWrite')
+    try {
+        $reader = [IO.BinaryReader]::new($stream)
+        if ($reader.ReadUInt32() -ne 0x504d444d) { return }
+        $stream.Position = 8
+        $count = $reader.ReadUInt32()
+        $directory = [long]$reader.ReadUInt32()
+        if ($count -gt 256 -or $directory + 12 * $count -gt $stream.Length) { return }
+        $stream.Position = $directory
+        $modules = $fault = 0
+        for ($i = 0; $i -lt $count; $i++) {
+            $kind = $reader.ReadUInt32()
+            $length = [long]$reader.ReadUInt32()
+            $offset = [long]$reader.ReadUInt32()
+            if ($offset + $length -gt $stream.Length) { continue }
+            if ($kind -eq 6 -and $length -ge 56) { $fault = $offset }
+            if ($kind -eq 4 -and $length -ge 4) { $modules = $offset; $moduleBytes = $length }
+        }
+        if (!$fault) { return }
+        $stream.Position = $fault
+        $thread = $reader.ReadUInt32()
+        $stream.Position = $fault + 8
+        $code = '0x{0:X8}' -f $reader.ReadUInt32()
+        $stream.Position = $fault + 24
+        $address = $reader.ReadUInt64()
+        $access = ''
+        if ($code -in '0xC0000005','0xC0000006' -and $reader.ReadUInt32() -ge 2) {
+            $stream.Position = $fault + 40
+            $operation = $reader.ReadUInt64()
+            $target = $reader.ReadUInt64()
+            $access = switch ($operation) { 0 {'read'} 1 {'write'} 8 {'execute'} default {'unknown'} }
+            if ($target -lt 65536) { $access += ' 0x{0:x}' -f $target }
+        }
+        $location = 'unknown'
+        if ($modules) {
+            $stream.Position = $modules
+            $total = $reader.ReadUInt32()
+            # MINIDUMP_MODULE is 108 bytes, including on x64.
+            if ($total -le 4096 -and 4 + 108 * $total -le $moduleBytes) {
+                for ($j = 0; $j -lt $total; $j++) {
+                    $start = $modules + 4 + 108 * $j
+                    $stream.Position = $start
+                    $base = $reader.ReadUInt64()
+                    $size = $reader.ReadUInt32()
+                    if ($address -lt $base -or $address - $base -ge $size) { continue }
+                    $stream.Position = $start + 16
+                    $stamp = $reader.ReadUInt32()
+                    $stream.Position = $reader.ReadUInt32()
+                    $bytes = $reader.ReadUInt32()
+                    if (!$bytes -or $bytes % 2 -or $bytes -gt 4096 -or $stream.Position + $bytes -gt $stream.Length) { break }
+                    $path = [Text.Encoding]::Unicode.GetString($reader.ReadBytes($bytes))
+                    $name = [IO.Path]::GetFileName($path) -replace '[^\w.-]', '_'
+                    $location = '{0}+0x{1:x} stamp=0x{2:x}' -f $name, ($address - $base), $stamp
+                    break
+                }
+            }
+        }
+        return "$code $location $access tid=$thread"
+    } finally {
+        $stream.Dispose()
+    }
+}
+
+function Show-ShaderDiagnostics {
+    $logs = Join-Path $root 'liltoon_logs'
+    if ([IO.Directory]::Exists($logs)) { Write-Host "着色器日志  $logs" }
+    $crashes = Join-Path $root 'crashes'
+    if (![IO.Directory]::Exists($crashes)) { return }
+    $recent = Get-ChildItem -LiteralPath $crashes -File -Filter '*.dmp' |
+        Sort-Object LastWriteTime -Descending | Select-Object -First 3
+    foreach ($dump in $recent) {
+        try {
+            $summary = Read-CrashSummary $dump.FullName
+            if ($summary) {
+                Write-Host "游戏转储  $($dump.LastWriteTime.ToString('yyyy-MM-dd HH:mm:ss'))  $($dump.Name)  $summary"
+            }
+        } catch { Write-Verbose "无法读取转储 $($dump.Name)" }
+    }
+    if ($recent) { Write-Host '游戏转储可能来自其他版本或插件，请按时间核对日志。' }
+}
+
 function Test-GameRoot([string]$Folder) {
     # Use filesystem APIs here: Join-Path resolves PowerShell drives and throws
     # when Steam has a stale library entry for a drive that is no longer present.
@@ -424,6 +508,7 @@ try {
         Write-Host "版本变更  $installedLabel -> $packageLabel$same" -ForegroundColor Yellow
     }
     if ($Action -eq 'Status') {
+        try { Show-ShaderDiagnostics } catch { Write-Verbose "无法读取诊断信息 $_" }
         if (!$release.Count -or ![IO.File]::Exists($archive)) { Write-Warning '没有本地发布包。安装前请先解压完整管理包。' }
         elseif ($different -and $current.Count) { Write-Host '本地发布包版本不同。执行安装可切换版本。' }
         else { Write-Host '本地发布清单可用。' }
