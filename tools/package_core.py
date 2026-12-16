@@ -6,9 +6,31 @@ import os
 import re
 import subprocess
 import sys
+import urllib.request
 import zipfile
 
 from lib.paths import BUILD, PAYLOAD, ROOT
+
+SWITCHER_URL = (
+    "https://github.com/SHOOTING-STAR-C/Gmod-ShaderSwitcher/"
+    "releases/download/v0.1.0/ShaderSwitcher.exe"
+)
+SWITCHER_SHA256 = "d90d29b2e5f3bd5dc1e6ec69ad095cd727f0273344c94825f7adcc404a7f1b04"
+
+
+def shader_switcher():
+    """Fetch the independently released Windows executable and verify its digest."""
+    BUILD.mkdir(parents=True, exist_ok=True)
+    target = BUILD / "ShaderSwitcher.exe"
+    if target.is_file() and hashlib.sha256(target.read_bytes()).hexdigest() == SWITCHER_SHA256:
+        return target
+    request = urllib.request.Request(SWITCHER_URL, headers={"User-Agent": "Gmod-lilToon-packager"})
+    with urllib.request.urlopen(request, timeout=90) as response:
+        data = response.read()
+    if hashlib.sha256(data).hexdigest() != SWITCHER_SHA256:
+        raise RuntimeError("ShaderSwitcher.exe checksum mismatch")
+    target.write_bytes(data)
+    return target
 
 
 def author_documents():
@@ -46,6 +68,7 @@ def package_manager(archive, version_file):
     source = [
         (archive, archive.name),
         (archive.with_suffix(".sha256.json"), archive.with_suffix(".sha256.json").name),
+        (shader_switcher(), "ShaderSwitcher.exe"),
     ]
     source.extend(
         (folder / name, name)
