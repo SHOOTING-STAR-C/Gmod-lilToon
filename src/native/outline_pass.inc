@@ -1,9 +1,10 @@
 // The SDK exposes culling on/off in the shadow state. Cull the front via VFACE
 // instead of mutating the engine's global winding state. Only enabled materials draw.
 if (params[USEOUTLINE]->GetIntValue() && params[OUTLINEWIDTH]->GetFloatValue() > 0) {
+    trace.stage("outline.state");
     const auto &pack = OutlineOptions::read(params[OUTLINEZBIAS], params[OUTLINEZBIAS]->GetStringValue());
     if (pShaderShadow && !pack.valid)
-        Warning("Gmod-lilToon: invalid outline parameters. Ignoring invalid fields.\n");
+        Diag::warning("Gmod-lilToon: invalid outline parameters. Ignoring invalid fields.\n");
     const bool cutout = IS_FLAG_SET(MATERIAL_VAR_ALPHATEST);
     SHADOW_STATE {
         SetInitialShadowState();
@@ -127,7 +128,9 @@ if (params[USEOUTLINE]->GetIntValue() && params[OUTLINEWIDTH]->GetFloatValue() >
         const bool coverage = pass.detail(false, true);
         const int logical = Compact::surfaceIndex(program, coverage);
         const int slot = 1 + int(pack.extended) + 2 * int(coverage);
+        trace.stage("outline.submit");
         pixels.submit(pShaderAPI, logical, {logical, slot});
     }
+    trace.stage("outline.draw");
     Draw();
 }

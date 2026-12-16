@@ -14,11 +14,12 @@ struct PixelBlock {
         const bool match = program == route.logical && route.slot > 0 &&
                            program >= 0 && program < int(sizeof(livePlans) / sizeof(livePlans[0]));
         const LivePlan *selected = &livePlans[match ? program : 0];
+        Diag::program(program, match ? route.slot : 0);
         if (!match) {
             static thread_local bool warned = false;
             if (!warned)
-                Warning("Gmod-lilToon: addon layout changed (%d -> %d), using basic lighting.\n",
-                        route.logical, program);
+                Diag::warning("Gmod-lilToon: addon layout changed (%d -> %d, slot=%d), using basic lighting.\n",
+                              route.logical, program, route.slot);
             warned = true;
         }
         float block[22][4];

@@ -20,41 +20,85 @@ END_SHADER_PARAMS
 // this class member for GetName(), so VMTs use the exact hyphenated name.
 static constexpr const char *s_Name = "Gmod-lilToon";
 SHADER_INIT_PARAMS() {
+    Diag::info("params init=%x material=%.240s", Diag::materialId(params), pMaterialName ? pMaterialName : "?");
 #include "material_defaults.inc"
     SET_FLAGS2(MATERIAL_VAR2_SUPPORTS_HW_SKINNING);
     SET_FLAGS2(MATERIAL_VAR2_LIGHTING_VERTEX_LIT);
     SET_FLAGS2(MATERIAL_VAR2_NEEDS_TANGENT_SPACES);
 }
 SHADER_FALLBACK {
-    if (!Addon::valid(Addon::read(params[LOWLIGHTLIFT]), Compact::CoverageFirst + Compact::CoverageOffset)) {
-        Warning("Gmod-lilToon: invalid addon binding %.96s, requesting native fallback.\n",
-                params[LOWLIGHTLIFT]->GetStringValue());
+    return Diag::guard("fallback", params, [&] { return fallback(params); });
+}
+const char *fallback(IMaterialVar **params) const {
+    if (!params || !params[LOWLIGHTLIFT] || !g_pHardwareConfig) {
+        Diag::failure("native fallback: missing parameters or hardware interface init=%x", Diag::materialId(params));
         return "VertexLitGeneric";
     }
-    if (g_pHardwareConfig->GetDXSupportLevel() < 95 || g_pHardwareConfig->NumPixelShaderConstants() < 32 ||
-        g_pHardwareConfig->NumVertexShaderConstants() < 236)
+    const auto binding = Addon::read(params[LOWLIGHTLIFT]);
+    if (!Addon::valid(binding, Compact::CoverageFirst + Compact::CoverageOffset)) {
+        Diag::warning("Gmod-lilToon: invalid addon binding %.96s, requesting native fallback. init=%x reason=%s\n",
+                      params[LOWLIGHTLIFT]->GetStringValue(), Diag::materialId(params),
+                      binding.invalid ? "format/ABI" : binding.name ? "pack/slot" : "missing binding");
         return "VertexLitGeneric";
+    }
+    const int dx = g_pHardwareConfig->GetDXSupportLevel();
+    const int ps = g_pHardwareConfig->NumPixelShaderConstants();
+    const int vs = g_pHardwareConfig->NumVertexShaderConstants();
+    static thread_local bool reported = false;
+    if (!reported) {
+        Diag::info("hardware dx=%d psConstants=%d vsConstants=%d", dx, ps, vs);
+        reported = true;
+    }
+    if (dx < 95 || ps < 32 || vs < 236) {
+        Diag::warning("Gmod-lilToon: hardware fallback init=%x dx=%d psConstants=%d vsConstants=%d\n",
+                      Diag::materialId(params), dx, ps, vs);
+        return "VertexLitGeneric";
+    }
     return nullptr;
 }
 SHADER_INIT {
+    Diag::info("textures begin id=%x material=%.240s binding=%.96s", Diag::materialId(params),
+               pMaterialName ? pMaterialName : "?", params[LOWLIGHTLIFT]->GetStringValue());
     bool rawBC = params[UNITYBC]->GetIntValue() != 0;
-    LoadTexture(BASETEXTURE, TEXTUREFLAGS_SRGB);
+    auto logTexture = [&](int id) {
+        auto *v = params[id];
+        Diag::info("texture id=%x key=%s source=%.240s", Diag::materialId(params), GetParamName(id),
+                   v->GetType() == MATERIAL_VAR_TYPE_STRING ? v->GetStringValue() : "<resolved>");
+    };
+    auto load = [&](int id, int flags = 0) {
+        logTexture(id);
+        LoadTexture(id, flags);
+    };
+    load(BASETEXTURE, TEXTUREFLAGS_SRGB);
+    if (IS_FLAG_SET(MATERIAL_VAR_ALPHATEST)) {
+        const auto *fallback = params[FLASHLIGHTTEXTUREFRAME];
+        const bool base = params[BASETEXTURE]->IsTexture();
+        const int registered = GetNumParams();
+        Diag::info("cutout id=%x registered=%d baseTexture=%d cutoff=%.4f fallback=%.240s",
+                   Diag::materialId(params), registered, base, params[ALPHATESTREFERENCE]->GetFloatValue(),
+                   fallback && fallback->GetType() == MATERIAL_VAR_TYPE_STRING ? fallback->GetStringValue() : "-");
+        if (!base || registered > 255)
+            Diag::failure("cutout depth risk id=%x registered=%d baseTexture=%d", Diag::materialId(params),
+                          registered, base);
+    }
     const int paint[] = {SHADOWCOLORTEX, SHADOW2NDCOLORTEX, SHADOW3RDCOLORTEX, OUTLINETEX};
     for (int id : paint)
         if (params[id]->IsDefined())
-            LoadTexture(id, TEXTUREFLAGS_SRGB);
+            load(id, TEXTUREFLAGS_SRGB);
     const int dataMaps[] = {SHADOWSTRENGTHMASK,  SHADOWBORDERMASK,         SHADOWBLURMASK,
                             ANISOTROPYSCALEMASK, ANISOTROPYSHIFTNOISEMASK, ANISOTROPYTANGENTMAP};
     for (int id : dataMaps)
         if (params[id]->IsDefined())
-            LoadTexture(id, 0);
+            load(id);
     if (params[BUMPMAP]->IsDefined()) {
+        logTexture(BUMPMAP);
         if (rawBC)
             LoadTexture(BUMPMAP);
         else
             LoadBumpMap(BUMPMAP);
     }
     if (params[BUMP2NDMAP]->IsDefined()) {
+        logTexture(BUMP2NDMAP);
         if (rawBC)
             LoadTexture(BUMP2NDMAP);
         else
@@ -63,40 +107,71 @@ SHADER_INIT {
     const int emissionMaps[] = {EMISSIONMAP, EMISSIONBLENDMASK, EMISSION2NDMAP, EMISSION2NDBLENDMASK};
     for (int id : emissionMaps)
         if (params[id]->IsDefined())
-            LoadTexture(id, TEXTUREFLAGS_SRGB);
+            load(id, TEXTUREFLAGS_SRGB);
     if (params[MAIN2NDTEX]->IsDefined())
-        LoadTexture(MAIN2NDTEX, params[MAIN2NDTEXISMSDF]->GetIntValue() ? 0 : TEXTUREFLAGS_SRGB);
+        load(MAIN2NDTEX, params[MAIN2NDTEXISMSDF]->GetIntValue() ? 0 : TEXTUREFLAGS_SRGB);
     if (params[MAIN3RDTEX]->IsDefined())
-        LoadTexture(MAIN3RDTEX, params[MAIN3RDTEXISMSDF]->GetIntValue() ? 0 : TEXTUREFLAGS_SRGB);
+        load(MAIN3RDTEX, params[MAIN3RDTEXISMSDF]->GetIntValue() ? 0 : TEXTUREFLAGS_SRGB);
     const int linearMaps[] = {MAIN2NDBLENDMASK, MAIN3RDBLENDMASK, MAINCOLORADJUSTMASK,
                               MAINGRADATIONTEX, ALPHAMASK,        BUMP2NDSCALEMASK};
     for (int id : linearMaps) {
         if (params[id]->IsDefined())
-            LoadTexture(id, 0);
+            load(id);
     }
     if (params[MATCAPTEX]->IsDefined())
-        LoadTexture(MATCAPTEX, TEXTUREFLAGS_SRGB);
+        load(MATCAPTEX, TEXTUREFLAGS_SRGB);
     if (params[MATCAPBLENDMASK]->IsDefined())
-        LoadTexture(MATCAPBLENDMASK, rawBC ? TEXTUREFLAGS_SRGB : 0);
+        load(MATCAPBLENDMASK, rawBC ? TEXTUREFLAGS_SRGB : 0);
     if (params[MATCAP2NDTEX]->IsDefined())
-        LoadTexture(MATCAP2NDTEX, TEXTUREFLAGS_SRGB);
+        load(MATCAP2NDTEX, TEXTUREFLAGS_SRGB);
     if (params[MATCAP2NDBLENDMASK]->IsDefined())
-        LoadTexture(MATCAP2NDBLENDMASK, rawBC ? TEXTUREFLAGS_SRGB : 0);
+        load(MATCAP2NDBLENDMASK, rawBC ? TEXTUREFLAGS_SRGB : 0);
     if (params[REFLECTIONCOLORTEX]->IsDefined())
-        LoadTexture(REFLECTIONCOLORTEX, TEXTUREFLAGS_SRGB);
+        load(REFLECTIONCOLORTEX, TEXTUREFLAGS_SRGB);
     if (!params[METALLICFROMREFLECTION]->GetIntValue() && params[METALLICGLOSSMAP]->IsDefined())
-        LoadTexture(METALLICGLOSSMAP, rawBC ? TEXTUREFLAGS_SRGB : 0);
-    if (params[REFLECTIONCUBETEX]->IsDefined())
+        load(METALLICGLOSSMAP, rawBC ? TEXTUREFLAGS_SRGB : 0);
+    if (params[REFLECTIONCUBETEX]->IsDefined()) {
+        logTexture(REFLECTIONCUBETEX);
         LoadCubeMap(REFLECTIONCUBETEX, 0);
-    if (params[REFLECTIONCUBERANGE]->GetFloatValue() > 0 && params[REFLECTIONCUBEHIGH]->IsDefined())
+    }
+    if (params[REFLECTIONCUBERANGE]->GetFloatValue() > 0 && params[REFLECTIONCUBEHIGH]->IsDefined()) {
+        logTexture(REFLECTIONCUBEHIGH);
         LoadCubeMap(REFLECTIONCUBEHIGH, 0);
+    }
     if (params[GLITTERCOLORTEX]->IsDefined())
-        LoadTexture(GLITTERCOLORTEX, TEXTUREFLAGS_SRGB);
+        load(GLITTERCOLORTEX, TEXTUREFLAGS_SRGB);
+    Diag::info("features id=%x translucent=%d alphaTest=%d outline=%d bump=%d/%d matcap=%d/%d "
+               "reflection=%d glitter=%d layers=%d/%d emission=%d/%d rawBC=%d",
+               Diag::materialId(params), !!IS_FLAG_SET(MATERIAL_VAR_TRANSLUCENT), !!IS_FLAG_SET(MATERIAL_VAR_ALPHATEST),
+               params[USEOUTLINE]->GetIntValue(), params[USEBUMPMAP]->GetIntValue(), params[USEBUMP2NDMAP]->GetIntValue(),
+               params[MATCAPTEX]->IsTexture(), params[MATCAP2NDTEX]->IsTexture(), params[USEREFLECTION]->GetIntValue(),
+               params[USEGLITTER]->GetIntValue(), params[USEMAIN2NDTEX]->GetIntValue(), params[USEMAIN3RDTEX]->GetIntValue(),
+               params[USEEMISSION]->GetIntValue(), params[USEEMISSION2ND]->GetIntValue(), rawBC);
+    Diag::info("textures ready id=%x", Diag::materialId(params));
 }
 SHADER_DRAW {
-    const auto binding = Addon::read(params[LOWLIGHTLIFT]);
-    if (!binding.name)
+    Diag::traceDraw(params, pShaderShadow != nullptr, [&](Diag::DrawTrace &trace) {
+        render(params, pShaderShadow, pShaderAPI, vertexCompression, trace);
+    });
+}
+void render(IMaterialVar **params, IShaderShadow *pShaderShadow, IShaderDynamicAPI *pShaderAPI,
+            VertexCompressionType_t vertexCompression, Diag::DrawTrace &trace) {
+    if (!params[LOWLIGHTLIFT]) {
+        static thread_local bool warned = false;
+        if (!warned)
+            Diag::failure("draw skipped: missing binding variable");
+        warned = true;
         return;
+    }
+    const auto binding = Addon::read(params[LOWLIGHTLIFT]);
+    if (!binding.name) {
+        static thread_local bool reported = false;
+        if (!reported || pShaderShadow)
+            Diag::warning("Gmod-lilToon: draw skipped, missing or invalid binding id=%x\n", Diag::materialId(params));
+        reported = true;
+        return;
+    }
+    trace.binding(binding.name, binding.main.logical, binding.main.slot, binding.pre.logical, binding.pre.slot);
     bool rawBC = params[UNITYBC]->GetIntValue() != 0;
     const bool first = params[USEBUMPMAP]->GetIntValue() && params[BUMPMAP]->IsTexture();
     const bool second = params[USEBUMP2NDMAP]->GetIntValue() && params[BUMP2NDMAP]->IsTexture();
@@ -161,7 +236,7 @@ SHADER_DRAW {
             if (sparse)
                 layout = 4;
             else if (pShaderShadow)
-                Warning("Gmod-lilToon: no layer sampler layout (caps=%d reflection=%d masks=0x%x adjust=%d "
+                Diag::warning("Gmod-lilToon: no layer sampler layout (caps=%d reflection=%d masks=0x%x adjust=%d "
                         "normal2=%d). Drawing without paint or emission.\n",
                         caps, reflection, maskBits, adjust, second);
         }
@@ -173,7 +248,7 @@ SHADER_DRAW {
         if (requested)
             Compact::attachMulti(style, layout, sparse, layers, masked, glitter);
         if (!style.selected() && pShaderShadow)
-            Warning("Gmod-lilToon: no matching style sampler layout (caps=%d reflection=%d layers=0x%x masks=0x%x "
+            Diag::warning("Gmod-lilToon: no matching style sampler layout (caps=%d reflection=%d layers=0x%x masks=0x%x "
                     "style=0x%x glitter=%d opacity=%d requested=%d freeLayerSlots=%d). Skipping style maps and "
                     "anisotropy.\n",
                     caps, reflection, layers, maskBits, style.maps, glitter, masked,
@@ -189,6 +264,7 @@ SHADER_DRAW {
         const bool effects = pass.detail(prepass);
         const bool extended = mainDetail || effects;
         SHADOW_STATE {
+            trace.stage(prepass ? "pre.state" : "main.state");
             SetInitialShadowState();
             pShaderShadow->VertexShaderVertexFormat(VERTEX_POSITION | VERTEX_NORMAL | VERTEX_FORMAT_COMPRESSED, 1,
                                                     0, 4);
@@ -255,6 +331,7 @@ SHADER_DRAW {
             pShaderShadow->SetPixelShader(binding.shader(), 0);
         }
         DYNAMIC_STATE {
+            trace.stage(prepass ? "pre.textures" : "main.textures");
             pShaderAPI->SetDefaultState();
             PixelBlock pixels{};
             BindTexture(SHADER_SAMPLER0, BASETEXTURE, FRAME);
@@ -482,6 +559,7 @@ SHADER_DRAW {
                 vector(126, MATCAPUV);
             if (cap2)
                 vector(127, MATCAP2NDUV);
+            trace.stage(prepass ? "pre.lighting" : "main.lighting");
             pShaderAPI->SetPixelShaderStateAmbientLightCube(0);
             LightState_t state = {};
             pShaderAPI->GetDX9LightState(&state);
@@ -531,8 +609,10 @@ SHADER_DRAW {
                                 : layout ? LayerLayout::program(layout, glitter, edges)
                                          : base + (sharedMetal ? 64 + 16 * edges + 8 * glitter
                                                                : 32 * edges + 16 * glitter + 8 * reflection);
+            trace.stage(prepass ? "pre.submit" : "main.submit");
             pixels.submit(pShaderAPI, Compact::surfaceIndex(program, effects), binding.pass(prepass));
         }
+        trace.stage(prepass ? "pre.draw" : "main.draw");
         Draw();
     };
     if (transparent && preCutoff >= 0)

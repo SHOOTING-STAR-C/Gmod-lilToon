@@ -40,7 +40,7 @@ def capture(compiler, env, out, sources):
      }
     };
     #define MATERIAL_VAR_TYPE_STRING 1
-    #define Warning(...) ((void)0)
+    namespace Diag { inline void warning(const char *, ...) {} }
     #define ComputeModulationColor(...) ((void)0)
     #define GammaToLinear(x) (x)
     #define IS_FLAG_SET(id) (params[id]->GetIntValue())
@@ -76,6 +76,7 @@ def capture(compiler, env, out, sources):
     #include "packed_inputs.inc"
     #include "style_inputs.inc"
     void eval(IMaterialVar**params,IShaderDynamicAPI*pShaderAPI){
+    struct { void stage(const char *) {} } trace;
     '''+s+r'''
     }
     #include <fcntl.h>

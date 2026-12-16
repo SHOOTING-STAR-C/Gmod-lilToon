@@ -9,6 +9,8 @@
 #include <stdio.h>
 #include <vector>
 #include "filesystem.h"
+#include "addon_abi.inc"
+#include "diagnostics.inc"
 #include "addon_files.inc"
 
 class IShaderSystem;
@@ -42,13 +44,23 @@ class Registry final : public IShaderDLL, public ShaderRegistry004 {
             shaders[count++] = shader;
     }
     bool ConnectNew(CreateInterfaceFn factory, bool materialSystem) override {
-        if (!factory)
+        Diag::start();
+        return Diag::guard("connect", nullptr, [&] { return connect(factory, materialSystem); });
+    }
+    bool connect(CreateInterfaceFn factory, bool materialSystem) {
+        Diag::info("connect begin materialSystem=%d connected=%d shaders=%d", materialSystem, connected, count);
+        if (!factory) {
+            Diag::failure("connect failed: missing interface factory");
             return false;
+        }
         g_pHardwareConfig = (IMaterialSystemHardwareConfig *)factory("MaterialSystemHardwareConfig012", 0);
         g_pConfig = (const MaterialSystem_Config_t *)factory("VMaterialSystemConfig002", 0);
         g_pSLShaderSystem = (IShaderSystem *)factory("ShaderSystem002", 0);
-        if (!g_pHardwareConfig || !g_pConfig || !g_pSLShaderSystem)
+        if (!g_pHardwareConfig || !g_pConfig || !g_pSLShaderSystem) {
+            Diag::failure("connect failed: MaterialSystemHardwareConfig012=%d VMaterialSystemConfig002=%d "
+                          "ShaderSystem002=%d", !!g_pHardwareConfig, !!g_pConfig, !!g_pSLShaderSystem);
             return false;
+        }
         // Do not register the SDK library's duplicate engine ConVars. GMod's
         // ConVar ABI differs; material shaders here need no private ConVars.
         Addon::files = static_cast<IBaseFileSystem *>(factory(BASEFILESYSTEM_INTERFACE_VERSION, nullptr));
@@ -62,9 +74,11 @@ class Registry final : public IShaderDLL, public ShaderRegistry004 {
         }
         ++Addon::generation;
         connected = true;
+        Diag::info("connect ready generation=%u filesystem=%d", Addon::generation, !!Addon::files);
         return true;
     }
     void DisconnectNew(bool materialSystem) override {
+        Diag::info("disconnect generation=%u materialSystem=%d", Addon::generation, materialSystem);
         connected = false;
         Addon::files = nullptr;
         ++Addon::generation;

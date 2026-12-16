@@ -5,7 +5,7 @@ template <class T> static const T *extension(IMaterialVar *var, bool warn, const
         return nullptr;
     const auto &parsed = Packed::read<T>(var, var->GetStringValue());
     if (!parsed.valid && warn)
-        Warning("Gmod-lilToon: invalid %s extension, using scalar only.\n", key);
+        Diag::warning("Gmod-lilToon: invalid %s extension, using scalar only.\n", key);
     return &parsed;
 }
 struct SurfaceFields {

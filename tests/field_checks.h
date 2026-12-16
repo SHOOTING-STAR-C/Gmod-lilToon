@@ -16,8 +16,9 @@ struct IMaterialVar {
         return text;
     }
 };
-inline void Warning(const char *, const char *) {
-}
+namespace Diag {
+inline void warning(const char *, const char *) {}
+} // namespace Diag
 struct Shader {
 #include "../src/native/packed_inputs.inc"
 };
