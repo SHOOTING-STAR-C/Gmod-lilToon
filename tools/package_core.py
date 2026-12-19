@@ -14,9 +14,9 @@ from lib.paths import BUILD, PAYLOAD, ROOT
 
 SWITCHER_URL = (
     "https://github.com/SHOOTING-STAR-C/Gmod-ShaderSwitcher/"
-    "releases/download/v0.2.0/ShaderSwitcher.exe"
+    "releases/download/v0.2.1/ShaderSwitcher.exe"
 )
-SWITCHER_SHA256 = "5767e3a86880115825750dbdc4f1ebff5d943dee831e52d327967b019dbb8f4a"
+SWITCHER_SHA256 = "834b9a0e98e8c048919f0dd1dcdd83d4b5edb7725feea856267effcd3d2fa29b"
 
 
 def shader_switcher():

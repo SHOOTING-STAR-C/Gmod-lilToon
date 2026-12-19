@@ -150,7 +150,7 @@ work/materials/
 
 ## 源码构建
 
-开发版打包时，默认从同级目录 `../ShaderSwitcher` 编译切换器，也可设置 `SHADER_SWITCHER_SOURCE` 指向源码根目录。将 `LILSOURCE_VERSION` 设为正式版本标签时，打包工具会下载 [ShaderSwitcher v0.2.0](https://github.com/SHOOTING-STAR-C/Gmod-ShaderSwitcher/releases/tag/v0.2.0) 的独立程序，校验 SHA-256 后再放入玩家包。
+开发版打包时，默认从同级目录 `../ShaderSwitcher` 编译切换器，也可设置 `SHADER_SWITCHER_SOURCE` 指向源码根目录。将 `LILSOURCE_VERSION` 设为正式版本标签时，打包工具会下载 [ShaderSwitcher v0.2.1](https://github.com/SHOOTING-STAR-C/Gmod-ShaderSwitcher/releases/tag/v0.2.1) 的独立程序，校验 SHA-256 后再放入玩家包。
 
 单次构建可同时生成公共核心和[模型作者工具](docs/addon-vcs.md)（`--author`）：
 

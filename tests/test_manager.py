@@ -200,6 +200,87 @@ class ManagerTests(unittest.TestCase):
         self.call_manager("Uninstall")
         self.assertEqual(extra.read_text(), "preserve")
 
+    def test_external_installer_then_repair_or_uninstall(self):
+        self.call_manager("Install")
+        dll = self.game / DLL
+        other = dll.with_name("other-shader.dat")
+        other.write_bytes(b"support")
+        dll.write_bytes(b"external")
+        self.assertIn("主 DLL 已被替换", self.call_manager("Status"))
+        self.call_manager("Install", TEST_ANSWER="N")
+        self.assertEqual(dll.read_bytes(), b"external")
+        self.call_manager("Enable", TEST_ANSWER="Y")
+        self.check_files(True)
+        backups = self.game / "artifacts/Gmod-lilToon/backups"
+        self.assertEqual([p.read_bytes() for p in backups.rglob("*.dll")], [b"external"])
+        dll.write_bytes(b"new external")
+        self.call_manager("Disable")
+        self.assertEqual(dll.read_bytes(), b"new external")
+        self.call_manager("Install", TEST_ANSWER="Y")
+        self.check_files(True)
+        dll.write_bytes(b"leave me")
+        self.call_manager("Uninstall")
+        self.assertEqual(dll.read_bytes(), b"leave me")
+        self.assertEqual(other.read_bytes(), b"support")
+        self.assertFalse((self.game / "artifacts/Gmod-lilToon/installed.json").exists())
+
+    def test_identical_live_duplicates_are_reconciled_transactionally(self):
+        self.call_manager("Install")
+        self.call_manager("Disable")
+        parked = self.game / "artifacts/Gmod-lilToon/disabled"
+        for key in self.files:
+            if key != DLL:
+                shutil.copyfile(parked / key, self.game / key)
+        self.assertIn("24 份", self.call_manager("Status"))
+        key = "garrysmod/shaders/fxc/lilsrc_model_vs30.vcs"
+        self.call_manager("Enable", False, LOCKED=key)
+        for name, sha in self.files.items():
+            if name != DLL:
+                self.assertEqual(digest(self.game / name), sha)
+            self.assertEqual(digest(parked / name), sha)
+        (self.game / key).write_bytes(b"not a duplicate")
+        self.call_manager("Install", False)
+        self.assertEqual((self.game / key).read_bytes(), b"not a duplicate")
+        shutil.copyfile(parked / key, self.game / key)
+        self.call_manager("Enable")
+        self.check_files(True)
+
+    def test_parked_with_live_copies_and_other_dll(self):
+        self.call_manager("Install")
+        self.call_manager("Disable")
+        parked = self.game / "artifacts/Gmod-lilToon/disabled"
+        for key in self.files:
+            if key != DLL:
+                shutil.copyfile(parked / key, self.game / key)
+        dll = self.game / DLL
+        dll.write_bytes(b"external")
+        log = self.call_manager("Install", GUI_MODE="1", expected=2)
+        self.assertIn("原 DLL 会自动备份", log)
+        token = log.split("CONFIRM_SHA256=")[1].strip()
+        dll.write_bytes(b"external updated")
+        log = self.call_manager("Install", GUI_MODE="1", CONFIRM_HASH=token, expected=2)
+        self.assertEqual(dll.read_bytes(), b"external updated")
+        token = log.split("CONFIRM_SHA256=")[1].strip()
+        self.call_manager("Install", GUI_MODE="1", CONFIRM_HASH=token)
+        self.check_files(True)
+        backups = self.game / "artifacts/Gmod-lilToon/backups"
+        self.assertEqual([p.read_bytes() for p in backups.rglob("*.dll")], [b"external updated"])
+
+    def test_split_files_and_failed_dll_replacement(self):
+        self.call_manager("Install")
+        key = "garrysmod/shaders/fxc/lilsrc_model_vs30.vcs"
+        parked = self.game / "artifacts/Gmod-lilToon/disabled" / key
+        parked.parent.mkdir(parents=True)
+        (self.game / key).rename(parked)
+        self.call_manager("Enable")
+        self.check_files(True)
+        dll = self.game / DLL
+        dll.write_bytes(b"foreign")
+        self.call_manager("Install", False, TEST_ANSWER="Y", LOCKED=key)
+        self.assertEqual(dll.read_bytes(), b"foreign")
+        self.assertEqual(digest(self.game / key), self.files[key])
+        self.assertEqual(list((self.game / "artifacts/Gmod-lilToon/backups").rglob("*.dll")), [])
+
     def test_gui_confirm_tracks_file_changes(self):
         self.call_manager("Install", GUI_MODE="1")
         dll = self.game / DLL
