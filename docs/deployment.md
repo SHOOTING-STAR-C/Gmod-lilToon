@@ -8,7 +8,7 @@
 
 | 文件 | 干什么用 |
 |---|---|
-| `Gmod-lilToon-setup.zip` | 玩家版。解压到普通文件夹，双击里面的中文 CMD 安装核心。只带管理器、核心包和校验清单，不需要 Python |
+| `Gmod-lilToon-setup.zip` | 玩家版。完整解压后运行 ShaderSwitcher.exe，包含管理脚本、核心包和校验清单 |
 | `Gmod-lilToon-setup.sha256` | 玩家版的 SHA-256，用 `Get-FileHash` 算一下就能和发布者给的摘要对照 |
 | `Gmod-lilToon-author.zip` | 作者版。给模型和材质作者，里面有 `liltoon-vcs.exe`、`packed.schema.json`、`材质开发文档/` 和许可 |
 | `Gmod-lilToon-author.sha256` | 作者版的 SHA-256 |
@@ -18,6 +18,10 @@
 脚本用 Windows PowerShell 5.1 的语法，PowerShell 7 也能跑。双击入口只是给本次进程临时设 RemoteSigned，不会改系统策略。系统不放行的话，先确认发布者和本机安全策略。原生 DLL 只该来自可信来源。整个管理包别解压进 `addons/`。
 
 ## 日常操作
+
+打开 `ShaderSwitcher.exe`，核对游戏目录，在左侧选 Gmod-lilToon，即可安装、启停、检查文件、更新或卸载。切换到其他着色器时，已登记的核心会移入 `disabled/`。切回保存的完整版本时会同步恢复安装记录。切换器的版本库独立保存在 `%LOCALAPPDATA%\ShaderSwitcher`，卸载核心不会清空版本库。
+
+也可以继续使用以下命令脚本。操作后在切换器中点「刷新」。
 
 1. 双击 **05-查看状态**，核对显示的游戏根目录。想指定目录，把 `GarrysMod` 文件夹拖到对应的 CMD 上。
 2. 第一次用：保存退出游戏和本机服务端，双击 **01-一键安装**。平时暂停用 **03-一键关闭**，恢复用 **02-一键打开**，彻底删掉运行文件用 **04-一键卸载**。
@@ -33,8 +37,11 @@
 ```powershell
 $game = 'D:/SteamLibrary/steamapps/common/GarrysMod'
 ./manager/manage.ps1 -Action Status -Game $game
+./manager/manage.ps1 -Action Status -Game $game -Details
 ./manager/manage.ps1 -Action Install -Game $game -CheckOnly
 ```
+
+默认显示当前版本、处理结果和下一步。加上 `-Details` 可查看 DLL 校验值、最近的崩溃摘要和具体报错。查看状态不会改动游戏文件。
 
 `-Action` 能取的值：
 

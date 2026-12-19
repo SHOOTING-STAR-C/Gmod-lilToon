@@ -8,29 +8,41 @@ import subprocess
 import sys
 import urllib.request
 import zipfile
+from pathlib import Path
 
 from lib.paths import BUILD, PAYLOAD, ROOT
 
 SWITCHER_URL = (
     "https://github.com/SHOOTING-STAR-C/Gmod-ShaderSwitcher/"
-    "releases/download/v0.1.0/ShaderSwitcher.exe"
+    "releases/download/v0.2.0/ShaderSwitcher.exe"
 )
-SWITCHER_SHA256 = "d90d29b2e5f3bd5dc1e6ec69ad095cd727f0273344c94825f7adcc404a7f1b04"
+SWITCHER_SHA256 = "5767e3a86880115825750dbdc4f1ebff5d943dee831e52d327967b019dbb8f4a"
 
 
 def shader_switcher():
-    """Fetch the independently released Windows executable and verify its digest."""
-    BUILD.mkdir(parents=True, exist_ok=True)
-    target = BUILD / "ShaderSwitcher.exe"
-    if target.is_file() and hashlib.sha256(target.read_bytes()).hexdigest() == SWITCHER_SHA256:
+    """Ship the verified standalone binary in releases, build local changes for development."""
+    if os.environ.get("LILSOURCE_VERSION", "").strip().startswith("v"):
+        target = BUILD / "ShaderSwitcher.exe"
+        if target.is_file() and hashlib.sha256(target.read_bytes()).hexdigest() == SWITCHER_SHA256:
+            return target
+        request = urllib.request.Request(SWITCHER_URL, headers={"User-Agent": "Gmod-lilToon-packager"})
+        with urllib.request.urlopen(request, timeout=90) as response:
+            data = response.read()
+        if hashlib.sha256(data).hexdigest() != SWITCHER_SHA256:
+            raise RuntimeError("ShaderSwitcher.exe checksum mismatch")
+        target.write_bytes(data)
         return target
-    request = urllib.request.Request(SWITCHER_URL, headers={"User-Agent": "Gmod-lilToon-packager"})
-    with urllib.request.urlopen(request, timeout=90) as response:
-        data = response.read()
-    if hashlib.sha256(data).hexdigest() != SWITCHER_SHA256:
-        raise RuntimeError("ShaderSwitcher.exe checksum mismatch")
-    target.write_bytes(data)
-    return target
+
+    source = Path(os.environ.get("SHADER_SWITCHER_SOURCE", ROOT.parent / "ShaderSwitcher")).resolve()
+    if not (source / "src/manager.rs").is_file():
+        raise SystemExit("Set SHADER_SWITCHER_SOURCE to the ShaderSwitcher 0.2+ source directory")
+    target = source / "target"
+    subprocess.run(
+        ["cargo", "build", "--release", "--locked", "--target-dir", str(target)],
+        cwd=source,
+        check=True,
+    )
+    return target / "release/shader-switcher.exe"
 
 
 def author_documents():

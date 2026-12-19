@@ -4,10 +4,17 @@ param(
     [ValidateSet('Status','Install','Update','Enable','Disable','Uninstall')]
     [string]$Action = 'Status',
     [string]$Game,
-    [switch]$CheckOnly
+    [switch]$CheckOnly,
+    [switch]$Details,
+    [switch]$Gui,
+    [string]$ConfirmHash
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+$showDetails = $Details -or $Gui
+$actionName = @{
+    Install='安装'; Enable='启用'; Disable='停用'; Uninstall='卸载'; Status='检查安装'; Update='更新'
+}[$Action]
 if ($Host.Name -eq 'ConsoleHost') { [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false) }
 $installedVersion = ''
 $packageVersion = ''
@@ -104,20 +111,25 @@ function Read-CrashSummary([string]$File) {
 
 function Show-ShaderDiagnostics {
     $logs = Join-Path $root 'liltoon_logs'
-    if ([IO.Directory]::Exists($logs)) { Write-Host "着色器日志  $logs" }
+    if ($showDetails -and [IO.Directory]::Exists($logs)) { Write-Host "着色器日志  $logs" }
     $crashes = Join-Path $root 'crashes'
     if (![IO.Directory]::Exists($crashes)) { return }
     $recent = Get-ChildItem -LiteralPath $crashes -File -Filter '*.dmp' |
         Sort-Object LastWriteTime -Descending | Select-Object -First 3
+    $count = 0
     foreach ($dump in $recent) {
         try {
             $summary = Read-CrashSummary $dump.FullName
             if ($summary) {
-                Write-Host "游戏转储  $($dump.LastWriteTime.ToString('yyyy-MM-dd HH:mm:ss'))  $($dump.Name)  $summary"
+                $count++
+                if ($showDetails) { Write-Host "游戏转储  $($dump.LastWriteTime.ToString('yyyy-MM-dd HH:mm:ss'))  $($dump.Name)  $summary" }
             }
         } catch { Write-Verbose "无法读取转储 $($dump.Name)" }
     }
-    if ($recent) { Write-Host '游戏转储可能来自其他版本或插件，请按时间核对日志。' }
+    if ($count) {
+        Write-Host "找到 $count 条游戏崩溃记录。仅凭这些记录无法确定原因。" -ForegroundColor Yellow
+        if (!$showDetails) { Write-Host '要查看崩溃时间和出错模块，请在 PowerShell 中运行 .\manage.ps1 -Action Status -Details' }
+    }
 }
 
 function Test-GameRoot([string]$Folder) {
@@ -206,7 +218,7 @@ function Read-Hashes([string]$File, [switch]$Receipt) {
         if ($item.Value -notmatch '^[0-9a-f]{64}$') {
             throw "清单包含未知路径或无效散列 $($item.Name) $File"
         }
-        if ($item.Name -cin $paths) {
+        if ($item.Name -cin $paths -or ($Receipt -and $item.Name -in $paths)) {
             $map.Add($item.Name,$item.Value)
         } elseif ($Receipt -and (Test-LegacyPath $item.Name)) {
             $obsolete.Add($item.Name,$item.Value)
@@ -287,14 +299,22 @@ function Assert-Idle {
     }
 }
 
-function Read-Installation {
+function Read-Installation([switch]$AfterChange) {
     $script:migrate = $false
     $script:changedFiles = @()
     $script:legacyKeys = @()
     $script:legacyKnown = @{}
     $locations.Clear()
+    # ShaderSwitcher parks the complete core before activating another DLL.
+    $script:occupied = [IO.File]::Exists($receipt) -and [IO.File]::Exists((Get-SafeFile $disabled $dll)) -and
+        [IO.File]::Exists((Get-SafeFile $root $dll))
+    if ($occupied -and $Action -in 'Install','Enable') {
+        throw '另一个着色器正在使用 DLL。请在 ShaderSwitcher 中切换到已保存的 lilToon 版本。'
+    }
+    if ($occupied -and !$AfterChange) { Write-Host '其他着色器正在使用中。本次只处理已停用的 lilToon。' }
     foreach ($key in $paths) {
         foreach ($folder in @($root,$disabled)) {
+            if ($occupied -and $folder -eq $root -and $key -eq $dll) { continue }
             $path = Get-SafeFile $folder $key
             if (![IO.File]::Exists($path)) { continue }
             if ($locations.ContainsKey($key)) { throw "启用和停用目录存在重复组件 $key" }
@@ -303,6 +323,12 @@ function Read-Installation {
         }
     }
     $hasReceipt = [IO.File]::Exists($receipt)
+    if (!$hasReceipt -and $current.Count -eq 1 -and $locations[$dll] -eq $root -and
+        ($Action -eq 'Status' -or ($AfterChange -and $Action -eq 'Uninstall'))) {
+        if (!$AfterChange) { Write-Host '检测到未登记的着色器。安装前请先用切换器保存当前版本。' -ForegroundColor Yellow }
+        $current.Clear()
+        $locations.Clear()
+    }
     if (!$current.Count -and !$hasReceipt) {
         return 'Absent'
     }
@@ -431,14 +457,47 @@ function Invoke-Change {
         Save-Receipt $receipt @{ version=$packageVersion; files=$hashes } 'installed.json' $prior
     }
     $current.Clear()
-    $after = Read-Installation
+    $after = Read-Installation -AfterChange
     if ($after -ne $goal -or ($goal -ne "Absent" -and ($migrate -or ($replace -and $changedFiles.Count)))) { throw '操作后状态核对失败。' }
 
 }
 
+function Show-NextStep([string]$StateName) {
+    switch ($StateName) {
+        'Enabled' { Write-Host '进入游戏地图后，在控制台输入 lil_status 可确认着色器是否加载。' }
+        'Disabled' {
+            if ($occupied) { Write-Host '想用 lilToon，请在切换器里选中它，点击“切换并启用”。' }
+            else { Write-Host '需要恢复时，双击“02-一键打开.cmd”，不用重新安装。' }
+        }
+        'Absent' { Write-Host '需要安装时，请先退出游戏和本机服务端，再双击“01-一键安装.cmd”。' }
+    }
+}
+
+function Show-Problem([string]$Reason) {
+    if ($Gui) { Write-Host "操作停止  $Reason" -ForegroundColor Red; return }
+    Write-Host "`n${actionName}未完成" -ForegroundColor Red
+    $hint = switch -Regex ($Reason) {
+        '回退不完整' { $Reason; break }
+        '已撤销本次切换' { '已撤销本次操作，原来的文件已恢复。请关闭占用文件的程序，检查游戏目录的写入权限后重试。'; break }
+        '完全退出 GMod|另一个管理脚本|尚未安装|另一个着色器正在使用|找不到 64 位 GMod|无法唯一定位' { $Reason; break }
+        '清单|安装包|更新包|发布包|管理包|SHA-256|Release 附件' { '安装文件不完整或没有通过校验。请重新下载可信的完整管理包，解压到同一个文件夹后再试。'; break }
+        '重复组件|位置冲突|核心不完整|未登记文件' { '发现缺失、重复或无法识别的文件。请先备份改动，再检查游戏目录和停用目录。'; break }
+        '路径越界|拒绝链接|目录联接|目标被目录占用' { '文件路径不安全或已被占用。请指定实际的 GarrysMod 文件夹。'; break }
+        '拒绝访问|Access is denied|权限' { '没有写入权限。请检查当前用户能否修改游戏目录。'; break }
+        '超时|连接|远程|网络|GitHub|timed out|HTTP' { '暂时无法连接更新服务。请检查网络，稍后再试。'; break }
+        default { '请核对游戏路径，关闭游戏和本机服务端后重试。' }
+    }
+    Write-Host $hint
+    if ($Reason -ne $hint) {
+        if ($showDetails) { Write-Host "详细原因  $Reason" }
+        else { Write-Host '如需排查，请在 PowerShell 中用 -Details 查看详细原因。' }
+    }
+}
+
 try {
+    Write-Host "Gmod-lilToon    $actionName" -ForegroundColor Cyan
     $root = Find-GameRoot
-    Write-Host "Gmod-lilToon    $root"
+    Write-Host "游戏目录    $root"
     if ((Get-Item -LiteralPath $root -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) {
         throw '请指定实际游戏目录，避免通过目录联接操作。'
     }
@@ -455,6 +514,9 @@ try {
     $archive = Join-Path $dist 'Gmod-lilToon-core.zip'
     $manifest = Join-Path $dist 'Gmod-lilToon-core.sha256.json'
     $release = if ([IO.File]::Exists($manifest)) { Read-Hashes $manifest } else { @{} }
+    if (!$packageVersion -and [IO.File]::Exists((Join-Path $dist 'Gmod-lilToon-version.txt'))) {
+        $packageVersion = [IO.File]::ReadAllText((Join-Path $dist 'Gmod-lilToon-version.txt')).Trim()
+    }
     $locations = @{}
     $current = @{}
     $state = Read-Installation
@@ -463,36 +525,44 @@ try {
     $coreCount = @($paths | Where-Object { $locations.ContainsKey($_) }).Count
     $installedLabel = if ($state -eq 'Absent') { '未安装' } elseif ($installedVersion) { $installedVersion } else { '未知版本' }
     $packageLabel = if ($packageVersion) { $packageVersion } else { '未知版本' }
-    Write-Host "当前状态  $($labels[$state])    已核对 $coreCount 个核心文件"
-    if ($current.Count) { Write-Host "DLL SHA-256  $($current[$dll])" }
-    Write-Host "安装版本  $installedLabel"
-    if ($packageVersion -or [IO.File]::Exists($manifest)) { Write-Host "本地管理包版本  $packageLabel" }
-    if ($Action -eq 'Install') {
-        $same = if ($installedLabel -eq $packageLabel) { '（同版本）' } else { '' }
-        Write-Host "版本变更  $installedLabel -> $packageLabel$same" -ForegroundColor Yellow
+    if ($showDetails) {
+        Write-Host "当前状态  $($labels[$state])    已核对 $coreCount 个核心文件"
+        if ($current.Count) { Write-Host "DLL SHA-256  $($current[$dll])" }
+        Write-Host "安装版本  $installedLabel"
+        Write-Host "本地管理包版本  $packageLabel"
+    } elseif ($state -eq 'Absent') {
+        Write-Host '当前未安装 lilToon。'
+    } elseif (!$installedVersion -and $changedFiles.Count) {
+        Write-Host '发现已有着色器文件，无法确认它们的版本。' -ForegroundColor Yellow
+    } else {
+        Write-Host "当前版本    $installedLabel    $($labels[$state])"
+    }
+    if ($Action -eq 'Install' -and ($different -or $state -ne 'Enabled' -or $migrate)) {
+        Write-Host "准备安装并启用 lilToon $packageLabel。"
     }
     if ($legacyKeys.Count) {
         Write-Warning '以下旧版本遗留文件将在安装、更新或切换时移除'
         foreach ($key in $legacyKeys) { Write-Host (Get-SafeFile $locations[$key] $key) }
     }
     if ($changedFiles.Count) {
-        Write-Warning '以下文件已修改或与发行包不匹配'
+        Write-Host '以下文件已修改或来自其他着色器，请先确认是否需要备份。' -ForegroundColor Yellow
         foreach ($key in $changedFiles) { Write-Host (Get-SafeFile $locations[$key] $key) }
     }
-    $localUpgrade = $migrate -or ($changedFiles.Count -and $installedVersion -eq $packageVersion) -or ($different -and $packageVersion -eq '0.0.0-dev' -and $installedVersion -eq '0.0.0-dev')
+    $localUpgrade = !$Gui -and ($migrate -or ($changedFiles.Count -and $installedVersion -eq $packageVersion) -or ($different -and $packageVersion -eq '0.0.0-dev' -and $installedVersion -eq '0.0.0-dev'))
     if ($Action -eq 'Update' -and !$localUpgrade) {
         if ($state -eq 'Absent') { throw '尚未安装核心，请先运行一次“一键安装”。' }
         Assert-Idle
+        Write-Host '正在检查是否有新版本……'
         $latest = Get-LatestRelease
         $latestVersion = [string]$latest.tag_name
-        if ($installedVersion -eq $latestVersion -and !$changedFiles.Count) {
+        if ($installedVersion -eq $latestVersion -and !$changedFiles.Count -and !$migrate) {
             Write-Host "已是最新版本  $latestVersion" -ForegroundColor Green
             exit 0
         }
         if ($installedLabel -eq $latestVersion) {
-            Write-Host "将重新安装当前版本  $installedLabel -> $latestVersion" -ForegroundColor Yellow
+            Write-Host "将重新安装 $latestVersion，修复缺失或改动的文件。" -ForegroundColor Yellow
         } else {
-            Write-Host "发现可用更新  $installedLabel -> $latestVersion" -ForegroundColor Yellow
+            Write-Host "发现新版本 $latestVersion，准备更新。" -ForegroundColor Yellow
         }
         if ($packageVersion -ne $latestVersion -or !$release.Count -or ![IO.File]::Exists($archive)) {
             Write-Host '正在下载并校验管理包……'
@@ -504,15 +574,25 @@ try {
             $different = @($paths | Where-Object { $current[$_] -ne $release[$_] }).Count -gt 0
         }
     } elseif ($Action -eq 'Update') {
-        $same = if ($installedLabel -eq $packageLabel) { '（同版本）' } else { '' }
-        Write-Host "版本变更  $installedLabel -> $packageLabel$same" -ForegroundColor Yellow
+        Write-Host "将使用本地管理包 $packageLabel 修复或更新文件。" -ForegroundColor Yellow
     }
     if ($Action -eq 'Status') {
+        if ($state -ne 'Absent' -and ($migrate -or $changedFiles.Count)) {
+            Write-Host "需要检查。找到了 $coreCount 个核心文件，当前管理包包含 $($paths.Count) 个。" -ForegroundColor Yellow
+            Write-Host '请先备份自己的改动，再用完整管理包重新安装。'
+        } else {
+            if ($state -ne 'Absent') { Write-Host "检查通过，$coreCount 个核心文件均与记录一致。" -ForegroundColor Green }
+            Show-NextStep $state
+        }
+        if (!$release.Count -or ![IO.File]::Exists($archive)) { Write-Host '本地安装包不完整。安装前请先完整解压管理包。' -ForegroundColor Yellow }
+        elseif ($different -and $current.Count -and !$changedFiles.Count -and !$migrate) {
+            if ($installedLabel -eq $packageLabel) {
+                Write-Host '本地包和游戏里的版本号相同，但文件内容有差异。游戏里的文件与安装时一致，无需为此重装。'
+            } else {
+                Write-Host "本地包是 $packageLabel。查看状态不会更换版本。"
+            }
+        }
         try { Show-ShaderDiagnostics } catch { Write-Verbose "无法读取诊断信息 $_" }
-        if (!$release.Count -or ![IO.File]::Exists($archive)) { Write-Warning '没有本地发布包。安装前请先解压完整管理包。' }
-        elseif ($different -and $current.Count) { Write-Host '本地发布包版本不同。执行安装可切换版本。' }
-        else { Write-Host '本地发布清单可用。' }
-        if ($state -eq 'Enabled') { Write-Host '启动游戏进入地图后，可在控制台输入 lil_status。' }
         exit 0
     }
     $goal = switch ($Action) {
@@ -533,21 +613,32 @@ try {
     if ($state -eq 'Absent' -and $Action -in 'Enable','Disable') { throw '尚未安装，请先运行“一键安装”。' }
     if ($migrate -and $Action -in 'Enable','Disable') {
         $content = Read-Archive
-        $same = if ($installedLabel -eq $packageLabel) { '（同版本）' } else { '' }
-        Write-Host "版本变更  $installedLabel -> $packageLabel$same" -ForegroundColor Yellow
+        Write-Host "需要先用本地包 $packageLabel 补齐或替换旧版文件。" -ForegroundColor Yellow
     }
     $needsChange = $migrate -or ($Action -eq 'Install' -and $different) -or $Action -eq 'Update'
     if ($state -eq $goal -and !$needsChange) {
-        Write-Host '已处于目标状态，无需修改。'
+        Write-Host "lilToon $($labels[$state])，无需重复操作。没有修改游戏文件。" -ForegroundColor Green
         exit 0
     }
     Assert-Idle
-    if ($CheckOnly) { Write-Host "预检通过，目标状态为 $($labels[$goal])。没有写入游戏目录。"; exit 0 }
+    if ($CheckOnly) { Write-Host "预检通过。预期结果为「$($labels[$goal])」。本次没有修改游戏文件。"; exit 0 }
     $overwrite = $migrate -or $Action -in 'Install','Update','Uninstall'
     if ($changedFiles.Count -and $overwrite) {
         $verb = if ($goal -eq 'Absent') { '删除' } else { '覆盖' }
-        $answer = Read-Host "将$verb 上面列出的文件，不保留备份。输入 Y 确认，直接回车取消"
-        if ($answer.Trim() -notin 'Y','Yes') {
+        if ($Gui) {
+            # Bind confirmation to the observed files and exact replacement.
+            $items = @($root,$Action,$state,$goal,$packageVersion)
+            foreach ($key in ($current.Keys | Sort-Object)) { $items += "$key=$($current[$key])" }
+            foreach ($key in ($release.Keys | Sort-Object)) { $items += "$key=$($release[$key])" }
+            $sha = [Security.Cryptography.SHA256]::Create()
+            try { $token = [BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes(($items -join "`n")))).Replace('-','') }
+            finally { $sha.Dispose() }
+            if ($ConfirmHash -ne $token) {
+                Write-Host "将$verb 上面列出的文件，不保留备份。"
+                Write-Host "CONFIRM_SHA256=$token"
+                exit 2
+            }
+        } elseif ((Read-Host "继续会${verb}以上文件，无法撤销。输入 Y 继续，按回车取消").Trim() -notin 'Y','Yes') {
             Write-Host '已取消，没有修改游戏文件。'
             exit 0
         }
@@ -569,10 +660,15 @@ try {
         if ($failed) { $script:cleanupWork = $false; throw "回退不完整。请勿启动游戏，核对 $work 和 $disabled。$reason" }
         throw "未完成，已撤销本次切换。$reason"
     }
-    Write-Host "完成  $($labels[$goal])" -ForegroundColor Green
-    if ($goal -eq 'Enabled') { Write-Host '启动游戏进入地图后，可在控制台输入 lil_status。' }
+    $result = switch ($goal) {
+        'Enabled' { "${actionName}完成。lilToon $installedVersion 已启用，下次启动游戏就会生效。" }
+        'Disabled' { "${actionName}完成。lilToon $installedVersion 已关闭，文件已保留。" }
+        'Absent' { '卸载完成。已移除游戏里的 lilToon，模型和切换器版本库未改动。' }
+    }
+    Write-Host "`n$result" -ForegroundColor Green
+    if ($goal -ne 'Absent') { Show-NextStep $goal }
 } catch {
-    Write-Host "操作停止  $($_.Exception.Message)" -ForegroundColor Red
+    Show-Problem $_.Exception.Message
     exit 1
 } finally {
     if ((Get-Variable -Name cleanupWork -Scope Script -ErrorAction SilentlyContinue) -and $cleanupWork -and [IO.Directory]::Exists($work)) {

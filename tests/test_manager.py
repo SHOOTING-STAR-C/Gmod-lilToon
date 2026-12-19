@@ -28,6 +28,9 @@ function Get-Process {
 }
 $options=@{Game=$dir;Action=$env:ACTION}
 if ($env:PREVIEW -eq '1') { $options.CheckOnly=$true }
+if ($env:GUI_MODE -eq '1') { $options.Gui=$true }
+if ($env:SHOW_DETAILS -eq '1') { $options.Details=$true }
+if ($env:CONFIRM_HASH) { $options.ConfirmHash=$env:CONFIRM_HASH }
 if ($env:LOCKED) {
     $lock=[IO.File]::Open("$dir/$env:LOCKED",'Open','Read','Read')
 }
@@ -62,7 +65,7 @@ class ManagerTests(unittest.TestCase):
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(b"test marker")
 
-    def call_manager(self, action, success=True, **kwargs):
+    def call_manager(self, action, success=True, *, expected=None, **kwargs):
         env = dict(
             os.environ,
             FIXTURE=str(self.game),
@@ -72,6 +75,9 @@ class ManagerTests(unittest.TestCase):
             FAKE_BUSY="",
             LOCKED="",
             TEST_ANSWER="",
+            GUI_MODE="",
+            SHOW_DETAILS="",
+            CONFIRM_HASH="",
         )
         env.update(kwargs)
         result = subprocess.run(
@@ -89,7 +95,7 @@ class ManagerTests(unittest.TestCase):
             timeout=30,
         )
         log = (result.stdout + result.stderr).decode("utf8", errors="replace")
-        self.assertEqual(result.returncode, 0 if success else 1, log)
+        self.assertEqual(result.returncode, (0 if success else 1) if expected is None else expected, log)
         self.assertEqual((self.game / "garrysmod/addons/user/x.txt").read_bytes(), b"test marker")
         return log
 
@@ -118,6 +124,8 @@ class ManagerTests(unittest.TestCase):
         with zipfile.ZipFile(DIST / "Gmod-lilToon-setup.zip") as z:
             names = z.namelist()
             self.assertIn("Gmod-lilToon-core.zip", names)
+            self.assertIn("ShaderSwitcher.exe", names)
+            self.assertEqual(z.read("ShaderSwitcher.exe")[:2], b"MZ")
             self.assertFalse(any(name.startswith("材质开发文档/") for name in names))
 
     def test_release_and_shortcuts(self):
@@ -159,10 +167,23 @@ class ManagerTests(unittest.TestCase):
         dump = crashes / "alpha2.dmp"
         dump.write_bytes(data)
         (crashes / "partial.dmp").write_bytes(data[:31])
-        log = self.call_manager("Status")
+        normal = self.call_manager("Status")
+        self.assertIn("1 条游戏崩溃记录", normal)
+        self.assertNotIn("0xC0000005", normal)
+        log = self.call_manager("Status", SHOW_DETAILS="1")
         self.assertIn("0xC0000005 studiorender.dll+0x4356 stamp=0x6b1c65a6 read 0x24 tid=321", log)
         self.assertNotIn("private", log)
         self.assertEqual(dump.read_bytes(), data)
+
+    def test_plain_language_results(self):
+        self.assertIn("01-一键安装.cmd", self.call_manager("Status"))
+        self.assertIn("下次启动游戏", self.call_manager("Install"))
+        normal = self.call_manager("Status")
+        self.assertIn("检查通过", normal)
+        self.assertNotIn("SHA-256", normal)
+        self.assertIn("DLL SHA-256", self.call_manager("Status", SHOW_DETAILS="1"))
+        self.assertIn("不用重新安装", self.call_manager("Disable"))
+        self.assertIn("模型和切换器版本库未改动", self.call_manager("Uninstall"))
 
     def test_parked_conflict(self):
         self.call_manager("Install")
@@ -178,6 +199,33 @@ class ManagerTests(unittest.TestCase):
         self.check_files(True)
         self.call_manager("Uninstall")
         self.assertEqual(extra.read_text(), "preserve")
+
+    def test_gui_confirm_tracks_file_changes(self):
+        self.call_manager("Install", GUI_MODE="1")
+        dll = self.game / DLL
+        dll.write_bytes(b"custom")
+        log = self.call_manager("Install", expected=2, GUI_MODE="1")
+        token = log.split("CONFIRM_SHA256=")[1].strip()
+        self.assertEqual(len(token), 64)
+        self.assertEqual(dll.read_bytes(), b"custom")
+        dll.write_bytes(b"modified again")
+        log = self.call_manager("Install", expected=2, GUI_MODE="1", CONFIRM_HASH=token)
+        self.assertEqual(dll.read_bytes(), b"modified again")
+        self.call_manager("Install", GUI_MODE="1", CONFIRM_HASH=log.split("CONFIRM_SHA256=")[1].strip())
+        self.check_files(True)
+
+    def test_other_shader_can_remain_active(self):
+        self.call_manager("Install")
+        self.call_manager("Disable")
+        dll = self.game / DLL
+        dll.write_bytes(b"other shader")
+        self.assertIn("已关闭", self.call_manager("Status"))
+        self.call_manager("Install", False)
+        self.call_manager("Enable", False)
+        self.call_manager("Uninstall", GUI_MODE="1")
+        self.assertEqual(dll.read_bytes(), b"other shader")
+        self.assertIn("未安装", self.call_manager("Status"))
+        self.assertFalse((self.game / "artifacts/Gmod-lilToon/installed.json").exists())
 
     def test_lifecycle(self):
         self.call_manager("Install", PREVIEW="1")
