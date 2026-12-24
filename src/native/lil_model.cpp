@@ -333,7 +333,11 @@ void render(IMaterialVar **params, IShaderShadow *pShaderShadow, IShaderDynamicA
                 pShaderShadow->EnableTexture(SHADER_SAMPLER9,true);
                 pShaderShadow->EnableSRGBRead(SHADER_SAMPLER9,true);
             }
-            pShaderShadow->EnableSRGBWrite(true);
+            // Gamma-space additive effects from Unity's built-in pipeline.
+            // Leave all regular surfaces and existing VMTs in sRGB mode.
+            const bool gammaAdd = fields.light && fields.light->valid && fields.light->gammaadd[0] > 0 &&
+                                  IS_FLAG_SET(MATERIAL_VAR_ADDITIVE) && pass.transparent;
+            pShaderShadow->EnableSRGBWrite(!gammaAdd);
             materialState(pShaderShadow, pass, prepass, preCutoff, params[PREMULTIPLY]->GetIntValue() != 0,
                           params[TRANSPARENTZWRITE]->GetIntValue() != 0);
             pShaderShadow->SetVertexShader(geometryEnabled(fields.light) ? "lilsrc_geometry_vs30" : "lilsrc_model_vs30", 0);
