@@ -35,6 +35,12 @@ def compile_programs(game, sdk, fxc, materials, compiler):
             [vertex_options(index) for index in range(VS_COUNT)],
         ),
         (
+            "lilsrc_geometry_vs30",
+            vertex,
+            "vs_3_0",
+            [dict(vertex_options(index), GEOMETRY_FX=1) for index in range(VS_COUNT)],
+        ),
+        (
             "lilsrc_surface_ps30",
             pixel,
             "ps_3_0",

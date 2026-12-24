@@ -157,6 +157,7 @@ def main():
     for rel in (
         "bin/win64/game_shader_dx9.dll",
         "garrysmod/shaders/fxc/lilsrc_model_vs30.vcs",
+        "garrysmod/shaders/fxc/lilsrc_geometry_vs30.vcs",
         "garrysmod/shaders/fxc/lilsrc_surface_ps30.vcs",
     ):
         files[rel] = PAYLOAD / rel

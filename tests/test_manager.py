@@ -59,7 +59,8 @@ class ManagerTests(unittest.TestCase):
             z.extractall(self.manager)
         self.manifest = self.manager / "Gmod-lilToon-core.sha256.json"
         self.files = json.loads(self.manifest.read_text(encoding="utf8"))
-        self.assertEqual(len(self.files), 25)
+        self.assertEqual(len(self.files), 26)
+        self.assertIn("garrysmod/shaders/fxc/lilsrc_geometry_vs30.vcs", self.files)
         for name in ["bin/win64/gmod.exe", "garrysmod/gameinfo.txt", "garrysmod/addons/user/x.txt"]:
             path = self.game / name
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -231,7 +232,7 @@ class ManagerTests(unittest.TestCase):
         for key in self.files:
             if key != DLL:
                 shutil.copyfile(parked / key, self.game / key)
-        self.assertIn("24 份", self.call_manager("Status"))
+        self.assertIn(f"{len(self.files) - 1} 份", self.call_manager("Status"))
         key = "garrysmod/shaders/fxc/lilsrc_model_vs30.vcs"
         self.call_manager("Enable", False, LOCKED=key)
         for name, sha in self.files.items():

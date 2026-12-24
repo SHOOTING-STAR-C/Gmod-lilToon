@@ -51,6 +51,7 @@ report = dict(
 )
 for name, size, token in (
     ("model_vs30", VS_COUNT, 0xFFFE0300),
+    ("geometry_vs30", VS_COUNT, 0xFFFE0300),
     ("surface_ps30", None, 0xFFFF0300),
 ):
     path = "garrysmod/shaders/fxc/lilsrc_" + name + ".vcs"

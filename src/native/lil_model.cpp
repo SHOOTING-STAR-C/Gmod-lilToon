@@ -14,6 +14,7 @@ BEGIN_SHADER_PARAMS
 END_SHADER_PARAMS
 #include "pixel_block.h"
 #include "packed_inputs.inc"
+#include "geometry.inc"
 #include "surface_state.inc"
 #include "style_inputs.inc"
 // The SDK macro requires a C++ namespace identifier. SHADER_INIT resolves
@@ -22,6 +23,9 @@ static constexpr const char *s_Name = "Gmod-lilToon";
 SHADER_INIT_PARAMS() {
     Diag::info("params init=%x material=%.240s", Diag::materialId(params), pMaterialName ? pMaterialName : "?");
 #include "material_defaults.inc"
+    const auto *geometry=extension<Packed::Lighting>(params[ASUNLIT],false,"$asunlit");
+    if (geometry && geometry->valid && geometry->scene[0]>0)
+        SET_FLAGS2(MATERIAL_VAR2_NEEDS_FULL_FRAME_BUFFER_TEXTURE);
     SET_FLAGS2(MATERIAL_VAR2_SUPPORTS_HW_SKINNING);
     SET_FLAGS2(MATERIAL_VAR2_LIGHTING_VERTEX_LIT);
     SET_FLAGS2(MATERIAL_VAR2_NEEDS_TANGENT_SPACES);
@@ -224,6 +228,7 @@ void render(IMaterialVar **params, IShaderShadow *pShaderShadow, IShaderDynamicA
             if (on[j] && params[masks[j]]->IsTexture())
                 maskBits |= 1 << j;
     const SurfaceFields fields(params, pShaderShadow != nullptr);
+    const bool sceneRead = fields.light && fields.light->valid && fields.light->scene[0]>0 && !glitter;
     auto style =
         styleBinding(params, fields, caps, reflection, adjust || second, requested, maskBits != 0, glitter);
     const Compact::Plan *sparse = nullptr;
@@ -324,16 +329,22 @@ void render(IMaterialVar **params, IShaderShadow *pShaderShadow, IShaderDynamicA
                     pShaderShadow->EnableSRGBRead(SHADER_SAMPLER7, true);
                 }
             }
+            if(sceneRead && geometryEnabled(fields.light)) {
+                pShaderShadow->EnableTexture(SHADER_SAMPLER9,true);
+                pShaderShadow->EnableSRGBRead(SHADER_SAMPLER9,true);
+            }
             pShaderShadow->EnableSRGBWrite(true);
             materialState(pShaderShadow, pass, prepass, preCutoff, params[PREMULTIPLY]->GetIntValue() != 0,
                           params[TRANSPARENTZWRITE]->GetIntValue() != 0);
-            pShaderShadow->SetVertexShader("lilsrc_model_vs30", 0);
+            pShaderShadow->SetVertexShader(geometryEnabled(fields.light) ? "lilsrc_geometry_vs30" : "lilsrc_model_vs30", 0);
             pShaderShadow->SetPixelShader(binding.shader(), 0);
         }
         DYNAMIC_STATE {
             trace.stage(prepass ? "pre.textures" : "main.textures");
             pShaderAPI->SetDefaultState();
             PixelBlock pixels{};
+            if(sceneRead && geometryEnabled(fields.light))
+                pShaderAPI->BindStandardTexture(SHADER_SAMPLER9,TEXTURE_FRAME_BUFFER_FULL_TEXTURE_0);
             BindTexture(SHADER_SAMPLER0, BASETEXTURE, FRAME);
             if (first)
                 BindTexture(SHADER_SAMPLER1, BUMPMAP);
@@ -600,6 +611,7 @@ void render(IMaterialVar **params, IShaderShadow *pShaderShadow, IShaderDynamicA
                 set(88, 1, 0, 0, 0);
                 set(90, 0, 1, 0, 0);
             }
+            uploadGeometry(pShaderAPI, fields.light);
             pShaderAPI->SetVertexShaderConstant(48, params[BASETEXTURETRANSFORM]->GetMatrixValue().Base(), 2);
             pShaderAPI->SetVertexShaderIndex(4 * extended + 2 * (pShaderAPI->GetCurrentNumBones() > 0) +
                                              (vertexCompression == VERTEX_COMPRESSION_ON));

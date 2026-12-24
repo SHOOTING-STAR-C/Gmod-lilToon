@@ -36,7 +36,7 @@ if (params[USEOUTLINE]->GetIntValue() && params[OUTLINEWIDTH]->GetFloatValue() >
             pShaderShadow->EnableSRGBRead(slot, j == 1);
         }
         pShaderShadow->EnableSRGBWrite(true);
-        pShaderShadow->SetVertexShader("lilsrc_model_vs30", 0);
+        pShaderShadow->SetVertexShader(geometryEnabled(fields.light) ? "lilsrc_geometry_vs30" : "lilsrc_model_vs30", 0);
         pShaderShadow->SetPixelShader("lilsrc_surface_ps30", 0);
     }
     DYNAMIC_STATE {
@@ -61,6 +61,7 @@ if (params[USEOUTLINE]->GetIntValue() && params[OUTLINEWIDTH]->GetFloatValue() >
         pShaderAPI->GetWorldSpaceCameraPosition(eye);
         pShaderAPI->SetVertexShaderConstant(234, geometry);
         pShaderAPI->SetVertexShaderConstant(235, eye);
+        uploadGeometry(pShaderAPI, fields.light);
         pShaderAPI->SetVertexShaderConstant(48, params[BASETEXTURETRANSFORM]->GetMatrixValue().Base(), 2);
         uploadMainUV(pShaderAPI, &pixels, mainST, motion, animated, rawBC, pass,
                      params[BASETEXTURETRANSFORM]->GetMatrixValue().Base(), false, true);

@@ -14,6 +14,9 @@ float4 mainMotion : register(c233); // cos(angle), sin(angle), scroll.xy
 float4 outlineGeom : register(c234); // width in Source units, near correction, depth bias
 float4 outlineEye : register(c235);
 #endif
+#if GEOMETRY_FX
+#include "geometry_vs30.hlsl"
+#endif
 struct Input {
     float4 pos:POSITION, weights:BLENDWEIGHT, indices:BLENDINDICES;
     float4 normal:NORMAL, tangent:TANGENT, uv:TEXCOORD0;
@@ -25,6 +28,10 @@ struct Output {
     float3 world:TEXCOORD1, normal:TEXCOORD2;
     float4 tangent:TEXCOORD3;
     float3 fill:TEXCOORD4;
+#if GEOMETRY_FX
+    float4 geometryClip:TEXCOORD6;
+    float3 screenRight:TEXCOORD7, screenUp:TEXCOORD8;
+#endif
 #if MAIN_DETAIL
     float4 mainCoords:TEXCOORD5;
 #endif
@@ -34,13 +41,29 @@ Output main(Input i) {
     float3 n; float4 t;
     DecompressVertex_NormalTangent(i.normal,i.tangent,n,t);
     ApplyMorph(i.flexPos,i.flexNormal,i.pos.xyz,n);
+    float widthScale=1;
+#if GEOMETRY_FX
+    float3 particle; float2 expansion;
+    prepareGeometry(i.pos.xyz,n,t.xyz,i.uv.xy,widthScale,particle,expansion);
+#endif
     float3 wt,wb;
     SkinPositionNormalAndTangentSpace(SKINNING!=0,i.pos,n,t,i.weights,i.indices,o.world,o.normal,wt,wb);
     o.normal=normalize(o.normal);
+#if GEOMETRY_FX
+    if(particle.z>0) {
+        float2 p=expansion;
+        if(particle.z==2) {
+            float2 dir=float2(dot(o.normal,cameraRight.xyz),dot(o.normal,cameraUp.xyz));
+            dir*=rsqrt(max(1e-6,dot(dir,dir)));
+            p=dir*p.y*1.5+float2(dir.y,-dir.x)*p.x;
+        }
+        o.world+=cameraRight.xyz*p.x+cameraUp.xyz*p.y;
+    }
+#endif
     o.tangent=float4(normalize(wt),t.w);
 #if OUTLINE
     float correction=saturate(length(outlineEye.xyz-o.world)*0.0254);
-    o.world+=o.normal*outlineGeom.x*lerp(1,correction,outlineGeom.y);
+    o.world+=o.normal*widthScale*outlineGeom.x*lerp(1,correction,outlineGeom.y);
 #endif
     o.pos=mul(float4(o.world,1),cViewProj);
 #if OUTLINE
@@ -65,6 +88,10 @@ Output main(Input i) {
         if(light.cone.z>0) strength*=pow(saturate((-dot(dir,light.axis.xyz)-light.axis.w)*light.cone.x),light.cone.y);
         o.fill+=strength*light.color.rgb;
     }
+#endif
+#if GEOMETRY_FX
+    if(particle.z>0) o.fill=particle;
+    o.geometryClip=o.pos; o.screenRight=cameraRight.xyz; o.screenUp=cameraUp.xyz;
 #endif
     return o;
 }

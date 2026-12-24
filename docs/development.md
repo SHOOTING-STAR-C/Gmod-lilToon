@@ -36,7 +36,7 @@ python -B tools/check_budget.py
 python -B -m unittest discover -s tests -v
 ```
 
-构建器生成 12 个顶点程序和 926 个离线像素模板。公共像素包只保留基础槽、描边和内置示例。
+构建器生成 12 个普通顶点程序、12 个[几何扩展程序](geometry.md)和 926 个离线像素模板。公共像素包只保留基础槽、描边和内置示例。
 
 [原生检查](../tools/check_runtime.py) 会在单独的 Python 进程里加载 DLL，核对接口、参数总数、全部参数名和顺序、自定义参数的类型和默认值、程序数量和 SM3 标记。默认写 `build/library_check.json`，用临时目录时写 `build/staging_check.json`；加 `--installed` 则检查实际游戏目录并写 `build/installed_check.json`。它不启动游戏，所以确认不了地图里的最终画面。
 
