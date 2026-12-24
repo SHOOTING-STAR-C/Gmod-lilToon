@@ -5,7 +5,7 @@ import os
 
 BUILTINS = (
     "FLAGS FLAGS_DEFINED FLAGS2 FLAGS_DEFINED2 COLOR ALPHA BASETEXTURE FRAME "
-    "BASETEXTURETRANSFORM FLASHLIGHTTEXTURE FALLBACKMATERIAL COLOR2 SRGBTINT"
+    "BASETEXTURETRANSFORM OUTLINEWIDTHMASK FALLBACKMATERIAL COLOR2 SRGBTINT"
 ).split()
 SAFE_TOTAL = 255
 
@@ -52,6 +52,10 @@ def verify(game, path, custom):
             actual = name(shader, i)
             if not actual or actual.decode().upper() != expected:
                 raise ValueError(f"Index {i}: expected {expected}, got {actual!r}")
+            if expected == "$OUTLINEWIDTHMASK" and (
+                kind(shader, i) != KINDS["TEXTURE"] or default(shader, i) != b""
+            ):
+                raise ValueError("Expected an optional linear texture for $outlinewidthmask")
             if expected == "$FALLBACKMATERIAL" and (
                 kind(shader, i) != KINDS["STRING"] or default(shader, i) != b""
             ):

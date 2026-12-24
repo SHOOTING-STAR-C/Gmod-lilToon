@@ -46,7 +46,7 @@ class ShaderContractTests(unittest.TestCase):
 
     def test_surface_banks(self):
         self.assertEqual((VS_BANK, PS_BANK), (4, 96))
-        self.assertEqual((VS_COUNT, PS_COUNT), (12, 926))
+        self.assertEqual((VS_COUNT, PS_COUNT), (16, 926))
         for getter, size in ((vertex_options, VS_BANK), (surface_options, PS_BANK)):
             for i in range(size):
                 self.assertEqual(getter(i)["MAIN_DETAIL"], 0)
@@ -87,7 +87,9 @@ class ShaderContractTests(unittest.TestCase):
         ):
             self.assertRegex(hdr, rf"{name}\s*=\s*{value}\b")
         self.assertEqual(surface_options(PS_OUTLINE), {"OUTLINE": 1})
-        for i in range(VS_OUTLINE, VS_COUNT):
+        for i in range(VS_OUTLINE + VS_BANK, VS_COUNT):
+            self.assertEqual(vertex_options(i), dict(vertex_options(i - VS_BANK), OUTLINE_WIDTH_MASK=1))
+        for i in range(VS_OUTLINE, VS_OUTLINE + VS_BANK):
             self.assertEqual(
                 vertex_options(i), dict(vertex_options(i - VS_OUTLINE), OUTLINE=1, MAIN_DETAIL=1)
             )

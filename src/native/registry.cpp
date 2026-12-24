@@ -4,6 +4,7 @@
 #define NOMINMAX
 #include <windows.h>
 #include "shaderlib/cshader.h"
+#include "shaderapi/ishaderapi.h"
 #include "tier1/tier1.h"
 #include "tier1/interface.h"
 #include <stdio.h>
@@ -14,6 +15,7 @@
 #include "addon_files.inc"
 
 class IShaderSystem;
+IShaderAPI *outlineTextureAPI = nullptr;
 IMaterialSystemHardwareConfig *g_pHardwareConfig = 0;
 const MaterialSystem_Config_t *g_pConfig = 0;
 IShaderSystem *g_pSLShaderSystem = 0;
@@ -72,6 +74,14 @@ class Registry final : public IShaderDLL, public ShaderRegistry004 {
             if (get)
                 Addon::files = static_cast<IBaseFileSystem *>(get(BASEFILESYSTEM_INTERFACE_VERSION, nullptr));
         }
+        // Optional public SDK interface. IShaderDynamicAPI alone only binds standard vertex textures.
+        outlineTextureAPI = static_cast<IShaderAPI *>(factory(SHADERAPI_INTERFACE_VERSION, nullptr));
+        if (!outlineTextureAPI) {
+            HMODULE module = GetModuleHandleW(L"shaderapidx9.dll");
+            auto get = module ? reinterpret_cast<CreateInterfaceFn>(GetProcAddress(module, "CreateInterface")) : nullptr;
+            if (get) outlineTextureAPI = static_cast<IShaderAPI *>(get(SHADERAPI_INTERFACE_VERSION, nullptr));
+        }
+        Diag::info("outline vertex texture interface=%d", !!outlineTextureAPI);
         ++Addon::generation;
         connected = true;
         Diag::info("connect ready generation=%u filesystem=%d", Addon::generation, !!Addon::files);
@@ -80,6 +90,7 @@ class Registry final : public IShaderDLL, public ShaderRegistry004 {
     void DisconnectNew(bool materialSystem) override {
         Diag::info("disconnect generation=%u materialSystem=%d", Addon::generation, materialSystem);
         connected = false;
+        outlineTextureAPI = nullptr;
         Addon::files = nullptr;
         ++Addon::generation;
         g_pHardwareConfig = 0;

@@ -1,5 +1,8 @@
 #pragma once
 #include "diagnostics.h"
+#include "materialsystem/itexture.h"
+#include "shaderapi/ishaderapi.h"
+extern IShaderAPI *outlineTextureAPI;
 
 // GMod counts extra VMT keys as well as registered parameters. Appending
 // $fallbackmaterial to 255 parameters wraps the material's byte count to zero.
@@ -29,15 +32,19 @@ class LilShaderBase : public CBaseShader {
     }
 
     const char *GetParamName(int i) const override {
+        if (i == FLASHLIGHTTEXTURE) return "$outlinewidthmask";
         return i == FLASHLIGHTTEXTUREFRAME ? "$fallbackmaterial" : CBaseShader::GetParamName(i);
     }
     ShaderParamType_t GetParamType(int i) const override {
+        if (i == FLASHLIGHTTEXTURE) return SHADER_PARAM_TYPE_TEXTURE;
         return i == FLASHLIGHTTEXTUREFRAME ? SHADER_PARAM_TYPE_STRING : CBaseShader::GetParamType(i);
     }
     const char *GetParamDefault(int i) const override {
+        if (i == FLASHLIGHTTEXTURE) return "";
         return i == FLASHLIGHTTEXTUREFRAME ? "" : CBaseShader::GetParamDefault(i);
     }
     const char *GetParamHelp(int i) const override {
+        if (i == FLASHLIGHTTEXTURE) return "Linear red channel scales outline extrusion at each vertex";
         return i == FLASHLIGHTTEXTUREFRAME ? "Native fallback material path" : CBaseShader::GetParamHelp(i);
     }
 };

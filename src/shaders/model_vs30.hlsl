@@ -13,6 +13,23 @@ float4 mainMotion : register(c233); // cos(angle), sin(angle), scroll.xy
 #if OUTLINE
 float4 outlineGeom : register(c234); // width in Source units, near correction, depth bias
 float4 outlineEye : register(c235);
+#if OUTLINE_WIDTH_MASK
+sampler2D widthMask : register(s0);
+float vertexWidth(float2 uv) {
+    // VS 3.0 vertex samplers may be point-only. Fetch four texel centers at mip zero.
+    float2 size = float2(outlineGeom.w, abs(outlineEye.w));
+    if (outlineEye.w < 0) uv.y = 1 - uv.y;
+    float2 p = uv * size - 0.5;
+    float2 f = frac(p);
+    float2 a = (floor(p) + 0.5) / size;
+    float2 b = a + 1 / size;
+    float tl = tex2Dlod(widthMask, float4(a,0,0)).r;
+    float tr = tex2Dlod(widthMask, float4(b.x,a.y,0,0)).r;
+    float bl = tex2Dlod(widthMask, float4(a.x,b.y,0,0)).r;
+    float br = tex2Dlod(widthMask, float4(b,0,0)).r;
+    return saturate(lerp(lerp(tl,tr,f.x),lerp(bl,br,f.x),f.y));
+}
+#endif
 #endif
 #if GEOMETRY_FX
 #include "geometry_vs30.hlsl"
@@ -63,6 +80,10 @@ Output main(Input i) {
     o.tangent=float4(normalize(wt),t.w);
 #if OUTLINE
     float correction=saturate(length(outlineEye.xyz-o.world)*0.0254);
+#if OUTLINE_WIDTH_MASK
+    // prepareGeometry already decoded U. Replace baked width, never multiply twice.
+    widthScale=vertexWidth(i.uv.xy);
+#endif
     o.world+=o.normal*widthScale*outlineGeom.x*lerp(1,correction,outlineGeom.y);
 #endif
     o.pos=mul(float4(o.world,1),cViewProj);

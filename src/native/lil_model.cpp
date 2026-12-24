@@ -15,6 +15,7 @@ END_SHADER_PARAMS
 #include "pixel_block.h"
 #include "packed_inputs.inc"
 #include "geometry.inc"
+static constexpr int OUTLINEWIDTHMASK = FLASHLIGHTTEXTURE;
 #include "surface_state.inc"
 #include "style_inputs.inc"
 // The SDK macro requires a C++ namespace identifier. SHADER_INIT resolves
@@ -74,6 +75,8 @@ SHADER_INIT {
         LoadTexture(id, flags);
     };
     load(BASETEXTURE, TEXTUREFLAGS_SRGB);
+    if (params[USEOUTLINE]->GetIntValue() && params[OUTLINEWIDTHMASK]->IsDefined())
+        load(OUTLINEWIDTHMASK, TEXTUREFLAGS_VERTEXTEXTURE);
     if (IS_FLAG_SET(MATERIAL_VAR_ALPHATEST)) {
         const auto *fallback = params[FLASHLIGHTTEXTUREFRAME];
         const bool base = params[BASETEXTURE]->IsTexture();

@@ -63,7 +63,7 @@ def style_profiles():
 
 
 STYLES = style_profiles()
-VS_COUNT = VS_OUTLINE + VS_BANK
+VS_COUNT = VS_OUTLINE + 2 * VS_BANK
 STYLE_PROGRAMS = tuple(
     (i, glitter) for i, p in enumerate(STYLES) for glitter in range(1 if 9 in p[-1] else 2)
 )
@@ -152,6 +152,8 @@ def vertex_options(index):
     if not 0 <= index < VS_COUNT:
         raise ValueError(index)
     detail, base = divmod(index, VS_BANK)
+    if detail == 3:
+        return dict(vertex_options(index - VS_BANK), OUTLINE_WIDTH_MASK=1)
     if detail == 2:
         return dict(SKINNING=base >> 1, COMPRESSED_VERTS=base & 1, MAIN_DETAIL=1, OUTLINE=1)
     return dict(SKINNING=base >> 1, COMPRESSED_VERTS=base & 1, MAIN_DETAIL=detail)

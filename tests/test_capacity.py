@@ -25,6 +25,7 @@ class CapacityTests(unittest.TestCase):
         # StudioRender queries these by name in the alpha-tested depth pass.
         self.assertEqual(BUILTINS[6:9], ["BASETEXTURE", "FRAME", "BASETEXTURETRANSFORM"])
         self.assertEqual(BUILTINS[10], "FALLBACKMATERIAL")
+        self.assertEqual(BUILTINS[9], "OUTLINEWIDTHMASK")
         self.assertIn("ALPHATESTREFERENCE", {p.name for p in parameters()})
 
     def test_outline(self):

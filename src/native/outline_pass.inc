@@ -59,6 +59,26 @@ if (params[USEOUTLINE]->GetIntValue() && params[OUTLINEWIDTH]->GetFloatValue() >
         float geometry[4] = {f(OUTLINEWIDTH) / 2.54f, clamp(f(OUTLINEFIXWIDTH), 0.f, 1.f), pack.bias, 0};
         float eye[4] = {};
         pShaderAPI->GetWorldSpaceCameraPosition(eye);
+        bool sampleWidth = false;
+        if (params[OUTLINEWIDTHMASK]->IsTexture()) {
+            ITexture *mask = params[OUTLINEWIDTHMASK]->GetTextureValue();
+            if (outlineTextureAPI && outlineTextureAPI == pShaderAPI && !IsErrorTexture(mask) &&
+                mask->GetActualWidth() > 0 && mask->GetActualHeight() > 0) {
+                auto handle = GetShaderAPITextureBindHandle(OUTLINEWIDTHMASK, -1);
+                if (handle != INVALID_SHADERAPI_TEXTURE_HANDLE) {
+                    outlineTextureAPI->BindVertexTexture(SHADER_VERTEXTEXTURE_SAMPLER0, handle);
+                    geometry[3] = float(mask->GetActualWidth());
+                    eye[3] = float(mask->GetActualHeight()) * (rawBC ? -1.f : 1.f);
+                    sampleWidth = true;
+                }
+            }
+            static thread_local bool reported = false;
+            if (!reported) {
+                Diag::info("outline width direct=%d apiMatch=%d size=%.0fx%.0f", sampleWidth,
+                           outlineTextureAPI == pShaderAPI, geometry[3], eye[3]);
+                reported = true;
+            }
+        }
         pShaderAPI->SetVertexShaderConstant(234, geometry);
         pShaderAPI->SetVertexShaderConstant(235, eye);
         uploadGeometry(pShaderAPI, fields.light);
@@ -98,7 +118,8 @@ if (params[USEOUTLINE]->GetIntValue() && params[OUTLINEWIDTH]->GetFloatValue() >
         pixels.SetPixelShaderConstant(87, color);
         fields.adjust(112, limits);
         pixels.SetPixelShaderConstant(112, limits);
-        pShaderAPI->SetVertexShaderIndex(CharacterStyle::OutlineVS + 2 * (pShaderAPI->GetCurrentNumBones() > 0) +
+        pShaderAPI->SetVertexShaderIndex(CharacterStyle::OutlineVS + 4 * sampleWidth +
+                                         2 * (pShaderAPI->GetCurrentNumBones() > 0) +
                                          (vertexCompression == VERTEX_COMPRESSION_ON));
         if (pack.extended) {
             float data[7][4] = {};
