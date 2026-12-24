@@ -17,7 +17,7 @@ class InventoryTests(unittest.TestCase):
         self.assertEqual(len({row["Unity 属性"] for row in rows}), len(rows))
         self.assertEqual(
             Counter(row["入口状态"] for row in rows),
-            {"同名待验": 219, "部分映射": 41, "无直接映射": 209, "状态待查": 91, "工具核对": 43},
+            {"同名待验": 219, "部分映射": 42, "无直接映射": 208, "状态待查": 91, "工具核对": 43},
         )
         self.assertEqual(sum("|" in r["变体差异及范围"] for r in rows), 30)
         self.assertEqual(sum(r["Unity 类型"] in {"2D", "Cube"} for r in rows), 62)

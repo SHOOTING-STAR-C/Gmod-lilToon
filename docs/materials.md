@@ -144,6 +144,8 @@
 
 `$useoutline 1` 且 `$outlinewidth` 大于 0 时，表面画完会再画一次背面外壳。宽度按厘米换算成 Source 单位，默认 0.08。`$outlinefixwidth` 在一米以内按相机距离缩小外扩量，远了还是按几何宽度投。`$outlinezbias` 直接偏移归一化深度，建议从 0 开始试。
 
+可选的 `"$outlinewidthmask" "models/example/outline_width"` 使用线性 VTF 的红通道。黑色不外扩，灰度按比例缩小，白色保留全宽。建议用 RGBA8888。按网格 UV0 在顶点处采样，细节受网格密度限制。已用 `widthUV` 烘焙的模型保留解码设置，贴图可用时直接取代烘焙宽度。没有遮罩的普通材质沿用统一宽度。更新核心时请同时替换 DLL 和两个顶点程序。
+
 `$outlinecolor` 是线性 RGBA，乘 `$outlinetex`。`$outlineenablelighting` 控制环境光和主光对描边的影响。透明和裁切物体沿用底图和全局 Alpha 遮罩；多层主图单独改写过的 Alpha 暂时不会在描边上重算。开口网格、分裂法线、互相穿插的薄片、多层半透明网格，都可能露出背面或者出接缝。
 
 ### 描边纹理和受光

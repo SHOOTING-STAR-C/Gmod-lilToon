@@ -24,6 +24,7 @@ PHASES = {
 }
 PHASE = {g: p for p, names in PHASES.items() for g in names.split("|")}
 SPECIAL = {
+    "_OutlineWidthMask": ("$outlinewidthmask", "基础槽 9，顶点 UV0 采样线性红通道，优先于烘焙宽度"),
     "_OutlineTex_ScrollRotate": ("$outlinezbias", "v1 motion，独立 UV0 动画"),
     "_OutlineTexHSVG": ("$outlinezbias", "v1 hsvg，纹理调色后乘描边色"),
     "_OutlineLitColor": ("$outlinezbias", "v1 lit，线性 RGBA"),
