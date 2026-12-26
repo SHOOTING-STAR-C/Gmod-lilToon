@@ -29,6 +29,7 @@ SHADER_INIT_PARAMS() {
         SET_FLAGS2(MATERIAL_VAR2_NEEDS_FULL_FRAME_BUFFER_TEXTURE);
     SET_FLAGS2(MATERIAL_VAR2_SUPPORTS_HW_SKINNING);
     SET_FLAGS2(MATERIAL_VAR2_LIGHTING_VERTEX_LIT);
+    SET_FLAGS2(MATERIAL_VAR2_SUPPORTS_FLASHLIGHT);
     SET_FLAGS2(MATERIAL_VAR2_NEEDS_TANGENT_SPACES);
 }
 SHADER_FALLBACK {
@@ -231,6 +232,7 @@ void render(IMaterialVar **params, IShaderShadow *pShaderShadow, IShaderDynamicA
             if (on[j] && params[masks[j]]->IsTexture())
                 maskBits |= 1 << j;
     const SurfaceFields fields(params, pShaderShadow != nullptr);
+#include "flashlight_pass.inc"
     const bool sceneRead = fields.light && fields.light->valid && fields.light->scene[0]>0 && !glitter;
     auto style =
         styleBinding(params, fields, caps, reflection, adjust || second, requested, maskBits != 0, glitter);

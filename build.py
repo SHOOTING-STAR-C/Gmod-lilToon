@@ -25,6 +25,17 @@ from tools.lib.registration import validate_release
 
 def compile_programs(game, sdk, fxc, materials, compiler):
     vcs.configure(game, sdk)
+    # Shared additive pass. Keep the model-specific templates and ABI independent.
+    from tools.lib import ps32
+
+    beam = SHADERS / "flashlight_ps30.hlsl"
+    source = vcs.expand(beam).encode()
+    parsed = ps32.inspect(vcs.compile_shader(beam, "ps_3_0", {}, code=source))
+    live = sorted(parsed[0].difference(ps32.AMBIENT))
+    code = ps32.link(parsed, live, {})
+    (fxc / "lilsrc_flashlight_ps30.vcs").write_bytes(vcs.pack([code], source))
+    (BUILD / "flashlight_live.inc").write_text(",".join(map(str, live)), encoding="ascii")
+
     vertex = SHADERS / "model_vs30.hlsl"
     pixel = SHADERS / "surface_ps30.hlsl"
     for name, path, profile, variants in (

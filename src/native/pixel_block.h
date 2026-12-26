@@ -1,4 +1,4 @@
-// Included in the SDK shader class. Only submit() touches the engine PS cache.
+// Only this staging block uploads pixel constants to the engine PS cache.
 // The SM3 compiler's c32..147 are virtual addresses, not Source register numbers.
 struct PixelBlock {
     float rows[148][4];
@@ -22,16 +22,31 @@ struct PixelBlock {
                               route.logical, program, route.slot);
             warned = true;
         }
+        upload(api, selected->live, selected->count);
+        api->SetPixelShaderIndex(match ? route.slot : 0);
+    }
+
+    void submitFlashlight(IShaderDynamicAPI *api) const {
+        static constexpr unsigned char live[] = {
+#include "flashlight_live.inc"
+        };
+        static_assert(sizeof(live) <= 22);
+        // ps32.link maps c80..85 to c0..5. The light pass never needs the ambient cube.
+        api->SetPixelShaderConstant(0, rows[80], 6);
+        upload(api, live, sizeof(live));
+        api->SetPixelShaderIndex(0);
+    }
+
+    void upload(IShaderDynamicAPI *api, const unsigned char *live, int count) const {
+        if (count <= 0 || count > 22)
+            return;
         float block[22][4];
-        for (int j = 0; j < selected->count; ++j)
-            memcpy(block[j], rows[selected->live[j]], 16);
+        for (int j = 0; j < count; ++j)
+            memcpy(block[j], rows[live[j]], 16);
         // SDK shader_constant_register_map.h reserves c12 and c29..30 for fog and light scale.
         // Keep c31 untouched as well. The generated table limits live[] to 22 entries.
-        const int count = selected->count;
-        if (count > 0)
-            api->SetPixelShaderConstant(6, &block[0][0], count < 6 ? count : 6);
+        api->SetPixelShaderConstant(6, &block[0][0], count < 6 ? count : 6);
         if (count > 6 && count <= 22)
             api->SetPixelShaderConstant(13, &block[6][0], count - 6);
-        api->SetPixelShaderIndex(match ? route.slot : 0);
     }
 };
