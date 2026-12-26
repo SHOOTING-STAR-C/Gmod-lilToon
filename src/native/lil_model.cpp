@@ -584,20 +584,60 @@ void render(IMaterialVar **params, IShaderShadow *pShaderShadow, IShaderDynamicA
             LightState_t state = {};
             pShaderAPI->GetDX9LightState(&state);
             int extraCount = clamp(state.m_nNumLights - 1, 0, 3);
-            float countRegister[4] = {(float)extraCount, 0, 0, 0};
-            pShaderAPI->SetVertexShaderConstant(50, countRegister);
-            for (int j = 0; j < extraCount; j++) {
-                const LightDesc_t &l = pShaderAPI->GetLight(j + 1);
-                bool local = l.m_Type != MATERIAL_LIGHT_DIRECTIONAL;
-                Vector pos = local ? l.m_Position : -l.m_Direction;
-                float data[5][4] = {{pos.x, pos.y, pos.z, (float)local},
-                                    {l.m_Color.x, l.m_Color.y, l.m_Color.z, 0},
-                                    {local ? l.m_Attenuation0 : 1, local ? l.m_Attenuation1 : 0,
-                                     local ? l.m_Attenuation2 : 0, local ? l.m_Range : 0},
-                                    {l.m_Direction.x, l.m_Direction.y, l.m_Direction.z, l.m_PhiDot},
-                                    {1.0f / MAX(l.m_ThetaDot - l.m_PhiDot, 0.0001f), MAX(l.m_Falloff, 0.001f),
-                                     (float)(l.m_Type == MATERIAL_LIGHT_SPOT), 0}};
-                pShaderAPI->SetVertexShaderConstant(217 + 5 * j, &data[0][0], 5);
+            const auto route = binding.pass(prepass, extraCount);
+            const bool pixelFill = route.pixel;
+            float exponent[3] = {-1, -1, -1};
+            if (!pixelFill) {
+                float countRegister[4] = {(float)extraCount, 0, 0, 0};
+                pShaderAPI->SetVertexShaderConstant(50, countRegister);
+                for (int j = 0; j < extraCount; j++) {
+                    const LightDesc_t &l = pShaderAPI->GetLight(j + 1);
+                    bool local = l.m_Type != MATERIAL_LIGHT_DIRECTIONAL;
+                    Vector pos = local ? l.m_Position : -l.m_Direction;
+                    float data[5][4] = {{pos.x, pos.y, pos.z, (float)local},
+                                        {l.m_Color.x, l.m_Color.y, l.m_Color.z, 0},
+                                        {local ? l.m_Attenuation0 : 1, local ? l.m_Attenuation1 : 0,
+                                         local ? l.m_Attenuation2 : 0, local ? l.m_Range : 0},
+                                        {l.m_Direction.x, l.m_Direction.y, l.m_Direction.z, l.m_PhiDot},
+                                        {1.0f / MAX(l.m_ThetaDot - l.m_PhiDot, 0.0001f), MAX(l.m_Falloff, 0.001f),
+                                         (float)(l.m_Type == MATERIAL_LIGHT_SPOT), 0}};
+                    pShaderAPI->SetVertexShaderConstant(217 + 5 * j, &data[0][0], 5);
+                }
+                // Keep the published pixel program. Only widen nonzero shadow ramps.
+                for (int lane = 1; lane <= 3; lane += 2)
+                    if (pixels.rows[67][lane] > 0 && pixels.rows[67][lane] < 1)
+                        pixels.rows[67][lane] = MIN(1.f, pixels.rows[67][lane] * 1.25f);
+            } else {
+                // Refraction can reconstruct screen UV from VPOS without reserving
+                // three interpolators for projected position and the camera basis.
+                if (sceneRead) {
+                    ShaderViewport_t viewport;
+                    viewport.Init();
+                    pShaderAPI->GetViewports(&viewport, 1);
+                    pixels.rows[70][3] = 1.f / MAX(viewport.m_nWidth, 1);
+                    pixels.rows[71][3] = 1.f / MAX(viewport.m_nHeight, 1);
+                    pixels.rows[69][3] = (float)viewport.m_nTopLeftX;
+                    pixels.rows[119][3] = (float)viewport.m_nTopLeftY;
+                }
+                float data[3][3][4] = {};
+                for (int j = 0; j < extraCount; j++) {
+                    const LightDesc_t &l = pShaderAPI->GetLight(j + 1);
+                    bool local = l.m_Type != MATERIAL_LIGHT_DIRECTIONAL;
+                    Vector pos = local ? l.m_Position : -l.m_Direction;
+                    bool spot = l.m_Type == MATERIAL_LIGHT_SPOT;
+                    float scale = spot ? 1.0f / MAX(l.m_ThetaDot - l.m_PhiDot, 0.0001f) : 0;
+                    exponent[j] = spot ? MAX(l.m_Falloff, 0.001f) : 0;
+                    float light[3][4] = {{pos.x, pos.y, pos.z, (float)local},
+                                         {l.m_Color.x, l.m_Color.y, l.m_Color.z, spot ? -l.m_PhiDot * scale : 0},
+                                         {0, 0, 0, 0}};
+                    if (spot)
+                        for (int k = 0; k < 3; ++k)
+                            light[2][k] = -l.m_Direction[k] * scale;
+                    memcpy(data[j], light, sizeof(light));
+                    set(61 + j, local ? l.m_Attenuation0 : 1, local ? l.m_Attenuation1 : 0,
+                        local ? l.m_Attenuation2 : 0, local ? l.m_Range : 0);
+                }
+                pShaderAPI->SetVertexShaderConstant(217, &data[0][0][0], 9);
             }
             if (state.m_nNumLights) {
                 const LightDesc_t &l = pShaderAPI->GetLight(0);
@@ -620,9 +660,14 @@ void render(IMaterialVar **params, IShaderShadow *pShaderShadow, IShaderDynamicA
                 set(88, 1, 0, 0, 0);
                 set(90, 0, 1, 0, 0);
             }
+            if (pixelFill) {
+                pixels.rows[87][3] = exponent[0];
+                pixels.rows[90][2] = exponent[1];
+                pixels.rows[90][3] = exponent[2];
+            }
             uploadGeometry(pShaderAPI, fields.light);
             pShaderAPI->SetVertexShaderConstant(48, params[BASETEXTURETRANSFORM]->GetMatrixValue().Base(), 2);
-            pShaderAPI->SetVertexShaderIndex(4 * extended + 2 * (pShaderAPI->GetCurrentNumBones() > 0) +
+            pShaderAPI->SetVertexShaderIndex((pixelFill ? 16 : 0) + 4 * extended + 2 * (pShaderAPI->GetCurrentNumBones() > 0) +
                                              (vertexCompression == VERTEX_COMPRESSION_ON));
             int base = 96 * extended + 4 * cap2 + 2 * cap + bump;
             const int program = style.selected() ? style.index
@@ -631,7 +676,7 @@ void render(IMaterialVar **params, IShaderShadow *pShaderShadow, IShaderDynamicA
                                          : base + (sharedMetal ? 64 + 16 * edges + 8 * glitter
                                                                : 32 * edges + 16 * glitter + 8 * reflection);
             trace.stage(prepass ? "pre.submit" : "main.submit");
-            pixels.submit(pShaderAPI, Compact::surfaceIndex(program, effects), binding.pass(prepass));
+            pixels.submit(pShaderAPI, Compact::surfaceIndex(program, effects), route);
         }
         trace.stage(prepass ? "pre.draw" : "main.draw");
         Draw();

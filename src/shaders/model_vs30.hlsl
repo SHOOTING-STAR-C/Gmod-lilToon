@@ -2,10 +2,20 @@
 #include "common_vs_fxc.h"
 float4 uvS : register(c48);
 float4 uvT : register(c49);
+#if PIXEL_FILL
+// Interpolate only affine quantities. Distance, cone and N.L belong in the PS.
+struct LocalLight { float4 source, colorBias, axis; };
+uniform LocalLight extra[3] : register(c217);
+float4 lightVector(LocalLight light,float3 world) {
+    float3 delta=light.source.xyz-world*light.source.w;
+    return float4(delta,dot(delta,light.axis.xyz));
+}
+#else
 float4 extraCount : register(c50);
 // Private SM3 constants above the SDK bone palette (c58..216).
 struct LocalLight { float4 source, color, falloff, axis, cone; };
 uniform LocalLight extra[3] : register(c217);
+#endif
 #if MAIN_DETAIL
 float4 mainST : register(c232);
 float4 mainMotion : register(c233); // cos(angle), sin(angle), scroll.xy
@@ -39,6 +49,17 @@ struct Input {
     float4 normal:NORMAL, tangent:TANGENT, uv:TEXCOORD0;
     float3 flexPos:POSITION1, flexNormal:NORMAL1;
 };
+#if PIXEL_FILL
+struct Output {
+    float4 pos:POSITION;
+    float4 uv:TEXCOORD0;
+    float4 world:TEXCOORD1, normal:TEXCOORD2;
+    float4 tangent:TEXCOORD3;
+#if !OUTLINE
+    float4 light0:TEXCOORD4, light1:TEXCOORD6, light2:TEXCOORD7;
+    float4 color0:TEXCOORD8, color1:TEXCOORD9;
+#endif
+#else
 struct Output {
     float4 pos:POSITION;
     float2 uv:TEXCOORD0;
@@ -48,6 +69,7 @@ struct Output {
 #if GEOMETRY_FX
     float4 geometryClip:TEXCOORD6;
     float3 screenRight:TEXCOORD7, screenUp:TEXCOORD8;
+#endif
 #endif
 #if MAIN_DETAIL
     float4 mainCoords:TEXCOORD5;
@@ -64,40 +86,56 @@ Output main(Input i) {
     prepareGeometry(i.pos.xyz,n,t.xyz,i.uv.xy,widthScale,particle,expansion);
 #endif
     float3 wt,wb;
-    SkinPositionNormalAndTangentSpace(SKINNING!=0,i.pos,n,t,i.weights,i.indices,o.world,o.normal,wt,wb);
-    o.normal=normalize(o.normal);
+    SkinPositionNormalAndTangentSpace(SKINNING!=0,i.pos,n,t,i.weights,i.indices,o.world.xyz,o.normal.xyz,wt,wb);
+    o.normal.xyz=normalize(o.normal.xyz);
 #if GEOMETRY_FX
     if(particle.z>0) {
         float2 p=expansion;
         if(particle.z==2) {
-            float2 dir=float2(dot(o.normal,cameraRight.xyz),dot(o.normal,cameraUp.xyz));
+            float2 dir=float2(dot(o.normal.xyz,cameraRight.xyz),dot(o.normal.xyz,cameraUp.xyz));
             dir*=rsqrt(max(1e-6,dot(dir,dir)));
             p=dir*p.y*1.5+float2(dir.y,-dir.x)*p.x;
         }
-        o.world+=cameraRight.xyz*p.x+cameraUp.xyz*p.y;
+        o.world.xyz+=cameraRight.xyz*p.x+cameraUp.xyz*p.y;
     }
 #endif
     o.tangent=float4(normalize(wt),t.w);
 #if OUTLINE
-    float correction=saturate(length(outlineEye.xyz-o.world)*0.0254);
+    float correction=saturate(length(outlineEye.xyz-o.world.xyz)*0.0254);
 #if OUTLINE_WIDTH_MASK
     // prepareGeometry already decoded U. Replace baked width, never multiply twice.
     widthScale=vertexWidth(i.uv.xy);
 #endif
-    o.world+=o.normal*widthScale*outlineGeom.x*lerp(1,correction,outlineGeom.y);
+    o.world.xyz+=o.normal.xyz*widthScale*outlineGeom.x*lerp(1,correction,outlineGeom.y);
 #endif
-    o.pos=mul(float4(o.world,1),cViewProj);
+    o.pos=mul(float4(o.world.xyz,1),cViewProj);
 #if OUTLINE
     o.pos.z+=o.pos.w*outlineGeom.z;
 #endif
     float4 uv=float4(i.uv.xy,0,1);
-    o.uv=float2(dot(uv,uvS),dot(uv,uvT));
+    o.uv.xy=float2(dot(uv,uvS),dot(uv,uvT));
 #if MAIN_DETAIL
     // CPU folds the sampling-space Y flip into ST and supplies the time-dependent rotation.
-    float2 p=o.uv*mainST.xy+mainST.zw-0.5;
+    float2 p=o.uv.xy*mainST.xy+mainST.zw-0.5;
     o.mainCoords.xy=p*mainMotion.x+float2(-p.y,p.x)*mainMotion.y+0.5+mainMotion.zw;
     o.mainCoords.zw=i.uv.xy;
 #endif
+#if PIXEL_FILL
+#if !OUTLINE
+    o.light0=lightVector(extra[0],o.world.xyz);
+    o.light1=lightVector(extra[1],o.world.xyz);
+    o.light2=lightVector(extra[2],o.world.xyz);
+    o.color0=extra[0].colorBias;
+    o.color1=extra[1].colorBias;
+    // The third color shares spare channels with UV, position and normal.
+    o.uv.zw=extra[2].colorBias.xy;
+    o.world.w=extra[2].colorBias.z;
+    o.normal.w=extra[2].colorBias.w;
+#if GEOMETRY_FX
+    if(particle.z>0) o.light0.xyz=particle;
+#endif
+#endif
+#else
 #if !OUTLINE
     [loop] for(int j=0;j<(int)extraCount.x;j++) {
         LocalLight light=extra[j];
@@ -113,6 +151,7 @@ Output main(Input i) {
 #if GEOMETRY_FX
     if(particle.z>0) o.fill=particle;
     o.geometryClip=o.pos; o.screenRight=cameraRight.xyz; o.screenUp=cameraUp.xyz;
+#endif
 #endif
     return o;
 }

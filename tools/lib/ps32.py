@@ -83,10 +83,10 @@ COVERAGE_PRIORITY = {
 }
 
 
-def live_rows(index, used):
+def live_rows(index, used, *, pixel=False):
     """One deterministic upload layout per logical program, independent of VMTs."""
     used = used.difference(AMBIENT)
-    live = used.intersection(LIVE)
+    live = used.intersection((*LIVE, 61, 62, 63) if pixel else LIVE)
     if len(live) > len(SLOTS):
         raise ValueError("Animated row budget exceeded")
     for row in (*COVERAGE_PRIORITY.get(index, ()), *PRIORITY, *sorted(used)):

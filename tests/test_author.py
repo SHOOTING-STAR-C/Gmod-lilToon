@@ -111,7 +111,9 @@ class AuthorTests(unittest.TestCase):
             if f.is_file():
                 self.assertEqual(f.read_bytes(), (second / f.relative_to(first)).read_bytes())
         [vcs] = (first / "shaders/fxc").glob("*.vcs")
-        records = unpack(vcs.read_bytes(), count=2, token=0xFFFF0300)
+        records = unpack(vcs.read_bytes(), count=3, token=0xFFFF0300)
+        self.assertNotEqual(records[1], records[2])
+        self.assertTrue(vcs.stem.startswith("glt_" + (BUILD / "pair_abi.txt").read_text().strip() + "_"))
         for code in records.values():
             self.assertLessEqual(inspect(code)[0], ALLOWED)
         text = (first / "materials/衣服/a.vmt").read_text(encoding="utf-8")
@@ -147,4 +149,8 @@ class AuthorTests(unittest.TestCase):
         text = (out / "materials/衣服/a.vmt").read_text(encoding="utf-8")
         wire = re.search(r"0\.65\|d1\|([0-9a-f]{16})\|", text)[1]
         self.assertNotEqual(wire[8:], "ffff0000")
-        self.assertGreater(int(wire[12:], 16), 0)
+        [path] = (out / "shaders/fxc").glob("*.vcs")
+        codes = unpack(path.read_bytes(), token=0xFFFF0300)
+        for slot in (int(wire[4:8], 16), int(wire[12:], 16)):
+            self.assertEqual(slot % 2, 1)
+            self.assertNotEqual(codes[slot], codes[slot+1])

@@ -16,7 +16,7 @@ def capture(compiler, env, out, sources):
     s=s[s.index("    bool rawBC ="):]
     s=s.replace('#include "flashlight_pass.inc"', '')  # runtime-only projected lights
     s=s.replace("binding.lift","f(LOWLIGHTLIFT)")
-    s=s.replace(", binding.pass(prepass)", "")
+    s=s.replace(", route", "")
     src=r'''
     #include <cstdio>
     #include <algorithm>

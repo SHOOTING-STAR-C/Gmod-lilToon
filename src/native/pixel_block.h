@@ -10,10 +10,12 @@ struct PixelBlock {
     void submit(IShaderDynamicAPI *api, int program, Addon::Route route) const {
         struct LivePlan { int count; unsigned char live[22]; };
 #include "addon_live.inc"
+#include "pixel_live.inc"
+        static_assert(sizeof(pixelPlans) == sizeof(livePlans));
         static_assert(sizeof(livePlans) / sizeof(livePlans[0]) == Compact::CoverageFirst + Compact::CoverageOffset);
         const bool match = program == route.logical && route.slot > 0 &&
                            program >= 0 && program < int(sizeof(livePlans) / sizeof(livePlans[0]));
-        const LivePlan *selected = &livePlans[match ? program : 0];
+        const LivePlan *selected = &(match && route.pixel ? pixelPlans : livePlans)[match ? program : 0];
         Diag::program(program, match ? route.slot : 0);
         if (!match) {
             static thread_local bool warned = false;

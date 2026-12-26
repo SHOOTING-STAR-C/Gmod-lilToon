@@ -14,6 +14,7 @@ from tools.lib.contract import (
     PS_COUNT,
     VS_BANK,
     VS_COUNT,
+    VS_PIXEL,
     surface_options,
 )
 from tools.lib.paths import BUILD, PAYLOAD, ROOT, VSDEVCMD
@@ -36,30 +37,34 @@ def main():
     fxc = args.payload / "garrysmod/shaders/fxc"
     vs = unpack((fxc / "lilsrc_model_vs30.vcs").read_bytes(), count=VS_COUNT, token=0xFFFE0300)
     # Synthetic tests set virtual c32..147 directly on D3D9, outside the engine.
-    ps = unpack((BUILD / "reference_ps30.vcs").read_bytes(), count=PS_COUNT, token=0xFFFF0300)
-    with (folder / "programs.bin").open("wb") as stream:
-        for group in (vs, ps):
-            stream.write(struct.pack("<I", len(group)))
-            for program in group.values():
-                stream.write(struct.pack("<I", len(program)))
-                stream.write(program)
-        # Cross-check the independent C++ allocator against actual HLSL register defines.
-        stream.write(struct.pack("<II", COMPACT_START, len(compact.PROFILES)))
-        for i, profile in enumerate(compact.PROFILES):
-            opts = surface_options(COMPACT_START + i * 2)
-            slots = [
-                int(opts.get("SLOT_" + key, "s0")[1:]) for key in compact.MASKS + compact.DETAIL
-            ]
-            stream.write(struct.pack("<12I", *profile, *slots))
-    for file, program in (
-        ("main.vs", vs[VS_BANK]),
-        ("coverage.ps", ps[P1_START]),
-        ("coverage_normal.ps", ps[P1_START + 1]),
-        ("main.ps", ps[PS_BANK]),
-        ("normal.ps", ps[PS_BANK + 1]),
-    ):
-        (folder / file).write_bytes(program)
+    def prepare(pixel):
+        ps = unpack((BUILD / ("pixel_reference.vcs" if pixel else "reference_ps30.vcs")).read_bytes(), count=PS_COUNT, token=0xFFFF0300)
+        with (folder / "programs.bin").open("wb") as stream:
+            for group in (vs, ps):
+                stream.write(struct.pack("<I", len(group)))
+                for program in group.values():
+                    stream.write(struct.pack("<I", len(program)))
+                    stream.write(program)
+            # Cross-check the independent C++ allocator against actual HLSL register defines.
+            stream.write(struct.pack("<II", COMPACT_START, len(compact.PROFILES)))
+            for i, profile in enumerate(compact.PROFILES):
+                opts = surface_options(COMPACT_START + i * 2)
+                slots = [
+                    int(opts.get("SLOT_" + key, "s0")[1:]) for key in compact.MASKS + compact.DETAIL
+                ]
+                stream.write(struct.pack("<12I", *profile, *slots))
+        for file, program in (
+            ("main.vs", vs[VS_BANK + (VS_PIXEL if pixel else 0)]),
+            ("coverage.ps", ps[P1_START]),
+            ("coverage_normal.ps", ps[P1_START + 1]),
+            ("main.ps", ps[PS_BANK]),
+            ("normal.ps", ps[PS_BANK + 1]),
+        ):
+            (folder / file).write_bytes(program)
     compiler, env = compiler_environment(args.vsdevcmd)
+    subprocess.run([compiler, "/nologo", "/EHsc", "/std:c++17", "/I"+str(BUILD),
+                    str(ROOT / "tests/lighting_routes.cpp")], cwd=folder, check=True, env=env)
+    subprocess.run([str(folder / "lighting_routes.exe")], cwd=folder, check=True)
     subprocess.run(
         [
             compiler,
@@ -76,10 +81,13 @@ def main():
         env=env,
     )
     cmd = [str(folder / "render_surface.exe")]
-    subprocess.run([*cmd, "--legacy"], cwd=folder, check=True)
+    for pixel in (False, True):
+        prepare(pixel)
+        args_light = ["--pixel"] if pixel else []
+        subprocess.run([*cmd, "--legacy", *args_light], cwd=folder, check=True)
+        subprocess.run([*cmd, *args_light], cwd=folder, check=True)
     if args.preview:
-        cmd.append("--preview")
-    subprocess.run(cmd, cwd=folder, check=True)
+        subprocess.run([*cmd, "--preview", "--pixel"], cwd=folder, check=True)
     if args.preview:
         from PIL import Image
 

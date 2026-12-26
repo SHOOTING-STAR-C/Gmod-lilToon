@@ -11,6 +11,8 @@ use std::{
 };
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
+const PAIR_ABI: &str = env!("LIL_PAIR_ABI");
+const PIXEL_LIBRARY: &[u8] = include_bytes!(env!("LIL_PIXEL_TEMPLATES"));
 const LIBRARY: &[u8] = include_bytes!(env!("LIL_TEMPLATES"));
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -26,8 +28,8 @@ struct Template {
     code: &'static [u8],
     patches: Vec<(usize, usize)>,
 }
-fn templates() -> Vec<Template> {
-    let mut data = &LIBRARY[12..];
+fn templates(source: &'static [u8]) -> Vec<Template> {
+    let mut data = &source[12..];
     fn word(data: &mut &[u8]) -> usize {
         let v = u32::from_le_bytes(data[..4].try_into().unwrap());
         *data = &data[4..];
@@ -48,34 +50,41 @@ fn templates() -> Vec<Template> {
 }
 struct Pack {
     library: Vec<Template>,
-    slots: HashMap<Vec<u8>, usize>,
+    pixel: Vec<Template>,
+    slots: HashMap<(Vec<u8>, Vec<u8>), usize>,
 }
 impl Pack {
     fn new() -> Self {
-        let library = templates();
+        let library = templates(LIBRARY);
+        let pixel = templates(PIXEL_LIBRARY);
         let slots = HashMap::new();
-        Self { library, slots }
+        Self { library, pixel, slots }
     }
     fn assign(&mut self, pass: &Pass) -> Result<String> {
         let logical = pass.program as usize;
-        let template = self.library.get(logical).ok_or("unknown surface program")?;
-        let mut code = template.code.to_vec();
-        for &(row, offset) in &template.patches {
-            code[offset..offset + 16].copy_from_slice(&pass.rows[row]);
-        }
-        // Slot zero is reserved for layout mismatch, including on simple surfaces.
-        let next = self.slots.len() + 1;
-        let slot = *self.slots.entry(code).or_insert(next);
-        if slot >= 65535 {
+        let bind = |library: &[Template]| -> Result<Vec<u8>> {
+            let template = library.get(logical).ok_or("unknown surface program")?;
+            let mut code = template.code.to_vec();
+            for &(row, offset) in &template.patches {
+                code[offset..offset + 16].copy_from_slice(&pass.rows[row]);
+            }
+            Ok(code)
+        };
+        let pair = (bind(&self.library)?, bind(&self.pixel)?);
+        // Odd IDs are standard. The adjacent even ID must use the same VMT.
+        let next = self.slots.len() * 2 + 1;
+        let slot = *self.slots.entry(pair).or_insert(next);
+        if slot + 1 >= 65535 {
             return Err("too many combos, split this collection".into());
         }
         Ok(format!("{logical:04x}{slot:04x}"))
     }
     fn encode(self) -> Result<Vec<u8>> {
-        let mut programs = vec![Vec::new(); self.slots.len() + 1];
+        let mut programs = vec![Vec::new(); self.slots.len() * 2 + 1];
         programs[0] = self.library[0].code.to_vec();
-        for (code, id) in self.slots {
-            programs[id] = code;
+        for ((standard, pixel), id) in self.slots {
+            programs[id] = standard;
+            programs[id + 1] = pixel;
         }
         let mut out = vec![0; 48];
         let mut block = Vec::new();
@@ -364,7 +373,7 @@ fn run() -> Result<()> {
     if args.len() == 1 && (args[0] == Path::new("--help") || args[0] == Path::new("-h")) {
         println!(
             "Gmod-lilToon author compiler (ABI {})",
-            std::str::from_utf8(&LIBRARY[..12])?
+            PAIR_ABI
         );
         println!("liltoon-vcs <materials root> <relative material folder> <new output addon>");
         println!("liltoon-vcs pack <settings.json> | decode <carrier-lines.vmt>");
@@ -424,11 +433,11 @@ fn run() -> Result<()> {
         materials.push((file.strip_prefix(&root)?.to_path_buf(), m));
     }
     let count = materials.len();
-    let combos = pack.slots.len();
+    let pairs = pack.slots.len();
     let vcs = pack.encode()?;
     let name = format!(
         "glt_{}_{:016x}_ps30",
-        std::str::from_utf8(&LIBRARY[..12])?,
+        PAIR_ABI,
         digest(&vcs)
     );
     for (file, mut m) in materials {
@@ -454,7 +463,7 @@ fn run() -> Result<()> {
         fs::write(dst, bytes)?;
     }
     println!(
-        "{count} VMTs, {passes} passes, {combos} unique + 1 basic, {} bytes: {name}.vcs",
+        "{count} VMTs, {passes} passes, {pairs} standard/pixel pairs + 1 basic, {} bytes: {name}.vcs",
         vcs.len()
     );
     Ok(())

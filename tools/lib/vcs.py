@@ -65,8 +65,11 @@ def blob_bytes(blob):
 def compile_shader(path, profile, defines, *, code=None):
     if code is None:
         code = expand(path).encode()
+    # /O3 explores combinations of all three light branches in layered shaders.
+    # Use /O1 for this path, keeping the original compiler policy for older packs.
+    pixel_fill = profile == "ps_3_0" and b"fillContribution(" in code
     key = hashlib.sha256(
-        code + profile.encode() + json.dumps(defines, sort_keys=True).encode()
+        (b"fill-o1" if pixel_fill else b"") + code + profile.encode() + json.dumps(defines, sort_keys=True).encode()
     ).hexdigest()
     cache = project / "build/program_cache"
     cache.mkdir(exist_ok=True)
@@ -77,7 +80,7 @@ def compile_shader(path, profile, defines, *, code=None):
     macros = (Macro * (len(pairs) + 1))(*[Macro(k, v) for k, v in pairs], Macro(None, None))
     # FXC /O3 can keep too many temporaries live in layered ps_3_0 programs.
     # Retry just register exhaustion at /O1, without changing macros or samplers.
-    for flags in (1 << 15, 0):
+    for flags in ((0,) if pixel_fill else (1 << 15, 0)):
         bytecode = C.c_void_p()
         diagnostic = C.c_void_p()
         result = fn(

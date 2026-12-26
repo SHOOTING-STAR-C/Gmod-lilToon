@@ -84,7 +84,8 @@ static void checkLayerControls() {
 
 int main(int argc, char **argv) {
     StateChecks::check();
-    bool optIn = !(argc == 2 && std::string(argv[1]) == "--legacy");
+    bool pixel = argc > 1 && std::string(argv[argc-1]) == "--pixel";
+    bool optIn = !(argc >= 2 && std::string(argv[1]) == "--legacy");
     std::printf("Testing %s surface programs.\n", optIn ? "P1" : "legacy");
     checkLayerControls();
     checkAllocators();
@@ -440,12 +441,44 @@ int main(int argc, char **argv) {
     p[87] = {.05f, .05f, .05f, 1};
     expect("full indoor response", 0x80280000);
     p[87] = {.01f, .01f, .01f, 1};
-    v[50].x = 1;
-    v[217] = {0, 0, 1, 0};
-    v[218] = {.04f, .04f, .04f, 0};
-    v[219] = {1, 0, 0, 0};
-    expect("fill plus key bring back the surface", 0x80320000);
-    v[50] = v[217] = v[218] = v[219] = {};
+    if (pixel) {
+        p[87].w = 0;
+        v[217] = {0, 0, 1, 0};
+        v[218] = {.04f, .04f, .04f, 0};
+        p[61] = {1, 0, 0, 0};
+        expect("fill plus key bring back the surface", 0x80320000);
+        // The sampled pixel is inside the light. All three vertices are out of range.
+        v[217] = {-.5f, .5f, 1, 1};
+        p[61] = {0, 0, 1, 1.1f};
+        expect("per-pixel point light inside triangle", 0x80320000);
+        p[61].w = .9f;
+        expect("per-pixel range cutoff", 0x80020000);
+        p[61].w = 0;
+        p[87].w = 2;
+        v[219].z = 10;
+        v[218].w = -9;
+        expect("spot axis", 0x80320000);
+        v[219].z = -10;
+        expect("outside spot", 0x80020000);
+        v[217] = v[218] = v[219] = {};
+        p[62] = p[63] = {1, 0, 0, 0};
+        v[220] = v[223] = {0, 0, 1, 0};
+        v[221] = v[224] = {.02f, .02f, .02f, 0};
+        expect("second and third fill lights", 0x80320000);
+        p[90].z = p[90].w = -1;
+        expect("inactive slots ignore stale vertex constants", 0x80020000);
+        v[220] = v[221] = v[223] = v[224] = {};
+    } else {
+        v[50].x = 1;
+        v[217] = {0, 0, 1, 0};
+        v[218] = {.04f, .04f, .04f, 0};
+        v[219] = {1, 0, 0, 0};
+        expect("legacy fill plus key", 0x80320000);
+        v[217] = {-.5f, .5f, 1, 1};
+        v[219] = {0, 0, 1, 1.1f};
+        expect("legacy only samples triangle vertices", 0x80020000);
+        v[50] = v[217] = v[218] = v[219] = {};
+    }
     p[87] = {};
     p[33].z = 1;
     expect("emission remains visible in darkness", 0x8000ff00);
@@ -769,7 +802,7 @@ int main(int argc, char **argv) {
     expect("hull moves silhouette", 0x12345678);
     v[234].y = 1;
     expect("near width correction", 0xff4080ff);
-    if (argc == 2 && std::string(argv[1]) == "--preview") {
+    if (argc >= 2 && std::string(argv[1]) == "--preview") {
 #include "style_preview.inc"
     }
     std::printf("DX9: %d offscreen pixel checks passed\n", count);

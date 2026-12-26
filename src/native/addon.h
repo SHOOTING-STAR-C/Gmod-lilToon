@@ -9,16 +9,26 @@ namespace Addon {
 struct Route {
     int logical = -1;
     int slot = 0;
+    bool pixel = false;
 };
 struct Binding {
     const char *name = nullptr;
     float lift = 0;
     Route main, pre;
-    bool invalid = false;
+    bool invalid = false, paired = false;
     const char *shader() const {
         return name && !strcmp(name, LIL_CORE_KEY) ? "lilsrc_surface_ps30" : name;
     }
-    Route pass(bool depth) const { return depth ? pre : main; }
+    // Legacy programs keep their original slot. Dual packs use adjacent
+    // standard/pixel slots, including the separate transparent prepass.
+    Route pass(bool depth, int extraLights) const {
+        Route r = depth ? pre : main;
+        if (paired && extraLights > 0 && r.slot > 0) {
+            ++r.slot;
+            r.pixel = true;
+        }
+        return r;
+    }
 };
 inline Binding read(IMaterialVar *v) {
     if (v->GetType() != MATERIAL_VAR_TYPE_STRING)
@@ -34,9 +44,14 @@ inline Binding read(IMaterialVar *v) {
     constexpr int head = sizeof(prefix) - 1;
     p = number.ptr;
     if (number.ec != std::errc{} || end - p != 4 + 16 + 1 + head + 16 + 5 ||
-        memcmp(p, "|d1|", 4) || p[20] != '|' || memcmp(p + 21, prefix, head) ||
+        memcmp(p, "|d1|", 4) || p[20] != '|' ||
         memcmp(end - 5, "_ps30", 5))
         return b;
+    b.paired = !memcmp(p+21, "glt_" LIL_PAIR_ABI "_", head);
+    const bool pixelOnly = !memcmp(p+21, "glt_" LIL_PIXEL_ABI "_", head);
+    if (!b.paired && !pixelOnly && memcmp(p+21, prefix, head))
+        return b;
+    b.main.pixel = b.pre.pixel = pixelOnly;
     auto field = [](const char *s, int &value) {
         auto r = std::from_chars(s, s + 4, value, 16);
         return r.ec == std::errc{} && r.ptr == s + 4 && value >= 0;
@@ -58,6 +73,9 @@ inline bool valid(const Binding &b, int limit) {
         return false;
     const char *shader = b.shader();
     const int count = comboCount(b.name, shader);
+    if (b.paired && (count % 2 != 1 || b.main.slot % 2 != 1 ||
+                     (b.pre.slot && b.pre.slot % 2 != 1)))
+        return false;
     const int reserved = shader == b.name ? 0 : 4;
     return b.main.logical < limit && b.main.slot > reserved && b.main.slot < count &&
            ((b.pre.logical == 65535 && b.pre.slot == 0) ||

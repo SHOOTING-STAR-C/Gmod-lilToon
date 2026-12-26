@@ -8,7 +8,7 @@ from .paths import NATIVE, ROOT
 from .ps32 import AMBIENT, inspect, link, live_rows
 
 
-def templates(out, programs):
+def templates(out, programs, *, pixel=False):
     # Record only literal offsets. Authors cannot introduce new code or samplers.
     data = bytearray(struct.pack("<I", len(programs)))
     digest = hashlib.sha256(b"addon-v1")
@@ -16,7 +16,7 @@ def templates(out, programs):
     for index, code in enumerate(programs):
         parsed = inspect(code)
         used, literals, _ = parsed
-        live = live_rows(index, used)
+        live = live_rows(index, used, pixel=pixel)
         layouts.append(live)
         frozen = dict.fromkeys(used.difference(AMBIENT, live), (0,) * 4)
         binary = link(parsed, live, frozen)
@@ -33,9 +33,9 @@ def templates(out, programs):
         digest.update(bytes([len(live), *live]))
     digest.update(data)
     abi = digest.hexdigest()[:12]
-    (out / "templates.bin").write_bytes(abi.encode() + data)
-    with (out / "addon_live.inc").open("w", encoding="ascii") as header:
-        header.write("static constexpr LivePlan livePlans[]={\n")
+    (out / ("pixel_templates.bin" if pixel else "templates.bin")).write_bytes(abi.encode() + data)
+    with (out / ("pixel_live.inc" if pixel else "addon_live.inc")).open("w", encoding="ascii") as header:
+        header.write("static constexpr LivePlan " + ("pixelPlans" if pixel else "livePlans") + "[]={\n")
         for live in layouts:
             header.write("{%d,{%s}},\n" % (len(live), ",".join(map(str, live))))
         header.write("};\n")
@@ -47,6 +47,8 @@ def compile_tool(cl, env, out):
                     "/DAUTHOR_LIBRARY", "/I" + str(NATIVE), "profile.cpp", "/Foauthor.obj"],
                    cwd=out, env=env, check=True)
     env["LIL_TEMPLATES"] = str(out / "templates.bin")
+    env["LIL_PIXEL_TEMPLATES"] = str(out / "pixel_templates.bin")
+    env["LIL_PAIR_ABI"] = (out / "pair_abi.txt").read_text().strip()
     rustc = shutil.which("rustc", path=env["PATH"])
     if not rustc:
         raise SystemExit("--author needs rustc for x86_64-pc-windows-msvc on PATH")

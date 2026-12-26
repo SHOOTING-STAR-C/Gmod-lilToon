@@ -74,11 +74,14 @@ def compile_programs(game, sdk, fxc, materials, compiler):
 
             (BUILD / "reference_ps30.vcs").write_bytes(vcs.pack(programs, source))
             abi = templates(BUILD, programs)
+            from tools.lib.quality import build_quality
+            pixel_abi, pair_abi = build_quality(BUILD, variants, abi)
             demos = sorted(MATERIALS.glob("*.vmt"))
             texts = [p.read_text(encoding="utf-8-sig") for p in demos]
             records = capture(*compiler, BUILD, texts)
             key, binary, bound = bind(abi, programs, texts, records, shared=True)
             (BUILD / "addon_abi.inc").write_text(
+                f'#define LIL_PIXEL_ABI "{pixel_abi}"\n#define LIL_PAIR_ABI "{pair_abi}"\n'
                 f'#define LIL_ADDON_ABI "{abi}"\n#define LIL_CORE_KEY "{key}"\n',
                 encoding="ascii",
             )

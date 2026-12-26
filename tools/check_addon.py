@@ -46,7 +46,11 @@ def check(root, addon):
     public = unpack((PAYLOAD / "garrysmod/shaders/fxc/lilsrc_surface_ps30.vcs").read_bytes())
     assert packed[0] == public[0]
     abi = (BUILD / "templates.bin").read_bytes()[:12].decode()
-    assert path.stem == pack_name(abi, path.read_bytes())
+    pair = (BUILD / "pair_abi.txt").read_text().strip()
+    paired = path.stem.startswith("glt_" + pair + "_")
+    assert path.stem == pack_name(pair if paired else abi, path.read_bytes())
+    if paired:
+        high = unpack((BUILD / "pixel_reference.vcs").read_bytes())
     sources = []
     bindings = []
     for file in sorted((addon / "materials").rglob("*.vmt")):
@@ -77,6 +81,14 @@ def check(root, addon):
             assert packed[slot] == link(parsed, live, frozen), (index, slot)
             assert inspect(packed[slot])[0] <= ALLOWED
             used.add(slot)
+            if paired:
+                assert slot % 2 == 1
+                parsed = inspect(high[index])
+                plan = live_rows(index, parsed[0], pixel=True)
+                frozen = {r:block[r] for r in parsed[0].difference(plan, AMBIENT)}
+                assert packed[slot+1] == link(parsed, plan, frozen), (index, slot+1)
+                assert inspect(packed[slot+1])[0] <= ALLOWED
+                used.add(slot+1)
             count += 1
     assert used == set(packed) and sources
     print(f"{path.name}: {len(sources)} materials, {count} passes verified, {len(used)-1} unique")
