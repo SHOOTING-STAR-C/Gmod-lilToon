@@ -231,6 +231,45 @@ def probe(game, root, total, sdk, compiler, release):
     return fields, samples
 
 
+def flashlight_scene(root):
+    # The shared demo has live color modulation. Lower albedo to leave room for the lamp.
+    gmod = root / "garrysmod"
+    shutil.copytree(PAYLOAD, root, dirs_exist_ok=True)
+    demo = gmod / "materials/lilsource/demo.vmt"
+    demo.write_text(demo.read_text().replace('"$color"', '"$maincolor" "[0.22 0.22 0.22 1]"\n    "$color"'))
+    (gmod / "cfg/game.cfg").write_text("mp_flashlight 1\n")
+    shutil.copyfile(ROOT / "tests/engine_flashlight.lua", gmod / "lua/autorun/lil_beam.lua")
+
+
+def verify_flashlight(root, report):
+    from PIL import Image, ImageStat
+
+    data = root / "garrysmod/data"
+    for path in data.glob("beam*"):
+        shutil.copyfile(path, report / path.name)
+    states = (data / "beam.txt").read_text().splitlines()
+    if [s.split()[1] for s in states] != ["false", "true", "false", "false", "false"]:
+        raise RuntimeError(f"Player flashlight did not toggle: {states}")
+    values = {}
+    for name in ("off", "torch", "red", "shadow", "end"):
+        with Image.open(data / f"beam_{name}.png") as img:
+            rgb = img.convert("RGB")
+            values[name] = [ImageStat.Stat(rgb.crop((x, 270, x + 60, 350))).mean for x in (284, 465)]
+    (report / "rgb.json").write_text(json.dumps(values, indent=2))
+    for i in (0, 1):
+        if min(a-b for a, b in zip(values["torch"][i], values["off"][i])) < 10:
+            raise RuntimeError(f"Missing player flashlight on model {i}")
+        for light in ("red", "shadow"):
+            if values[light][i][0] < values["end"][i][0] + 20:
+                raise RuntimeError(f"Missing {light} projected light on model {i}")
+    if any(abs(a-b) > 3 for a, b in zip(values["end"][0], values["off"][0])):
+        raise RuntimeError("Residual light after removing projector")
+    log = (root / "liltoon_logs/shader.log").read_text(errors="replace")
+    if "flashlight cookie=1" not in log or "EXCEPTION " in log:
+        raise RuntimeError("Check flashlight diagnostics")
+    print("Flashlight passed", report / "rgb.json")
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--total", type=int, default=255)
@@ -243,13 +282,17 @@ def main():
     p.add_argument(
         "--release", action="store_true", help="Test the unmodified payload and joint demo at 255"
     )
+    p.add_argument("--flashlight", action="store_true", help="Test the player flashlight and projected lights")
     args = p.parse_args()
-    if args.vsdevcmd is None:
+    if args.flashlight and (args.release or args.surface or args.total != 255):
+        p.error("--flashlight runs independently against the built core")
+    if not args.flashlight and args.vsdevcmd is None:
         p.error("Set VSDEVCMD or pass --vsdevcmd with the path to VsDevCmd.bat")
-    if args.sdk is None:
+    if not args.flashlight and args.sdk is None:
         p.error("Set LILSOURCE_SDK or pass --sdk with the Valve SDK src directory")
-    args.vsdevcmd = args.vsdevcmd.expanduser().resolve()
-    args.sdk = args.sdk.expanduser().resolve()
+    if not args.flashlight:
+        args.vsdevcmd = args.vsdevcmd.expanduser().resolve()
+        args.sdk = args.sdk.expanduser().resolve()
     if args.release:
         if args.total != 255:
             p.error("Release tests require 255 parameters")
@@ -261,40 +304,48 @@ def main():
     report = (
         BUILD
         / "engine-check"
-        / ("release" if args.release else "surface" if args.surface else "constants")
+        / ("flashlight" if args.flashlight else "release" if args.release else "surface" if args.surface else "constants")
     )
     report.mkdir(exist_ok=True, parents=True)
     with tempfile.TemporaryDirectory(prefix="LilEngine-", ignore_cleanup_errors=True) as tmp:
         root = Path(tmp)
         print("Isolated game:", root, flush=True)
         prepare(game, root)
-        fields, samples = probe(game, root, args.total, sdk, args.vsdevcmd, args.release)
-        from .lib import vcs
-        from .lib.builtin import bind
-        from .lib.profile_rows import capture
+        if args.flashlight:
+            flashlight_scene(root)
+        else:
+            fields, samples = probe(game, root, args.total, sdk, args.vsdevcmd, args.release)
+            from .lib import vcs
+            from .lib.builtin import bind
+            from .lib.profile_rows import capture
 
-        readout = None
-        if not args.surface:
-            from .lib.paths import SHADERS
+            readout = None
+            if not args.surface:
+                from .lib.paths import SHADERS
 
-            vcs.configure(game, sdk)
-            code = b"float4 tint:register(c6); float4 main():COLOR0{return float4(tint.xyz,1);}"
-            readout = vcs.compile_shader(SHADERS / "surface_ps30.hlsl", "ps_3_0", {}, code=code)
-        inputs = sorted((root / "garrysmod/materials/lilcheck").glob("*.vmt"))
-        texts = [f.read_text() for f in inputs]
-        records = capture(*compiler_environment(args.vsdevcmd), BUILD, texts)
-        programs = vcs.unpack((BUILD / "reference_ps30.vcs").read_bytes())
-        abi = (BUILD / "templates.bin").read_bytes()[:12].decode()
-        key, packed, outputs = bind(abi, programs, texts, records, readout=readout)
-        (root / "garrysmod/shaders/fxc" / (key + ".vcs")).write_bytes(packed)
-        for f, text in zip(inputs, outputs, strict=True):
-            f.write_text(text)
+                vcs.configure(game, sdk)
+                code = b"float4 tint:register(c6); float4 main():COLOR0{return float4(tint.xyz,1);}"
+                readout = vcs.compile_shader(SHADERS / "surface_ps30.hlsl", "ps_3_0", {}, code=code)
+            inputs = sorted((root / "garrysmod/materials/lilcheck").glob("*.vmt"))
+            texts = [f.read_text() for f in inputs]
+            records = capture(*compiler_environment(args.vsdevcmd), BUILD, texts)
+            programs = vcs.unpack((BUILD / "reference_ps30.vcs").read_bytes())
+            abi = (BUILD / "templates.bin").read_bytes()[:12].decode()
+            key, packed, outputs = bind(abi, programs, texts, records, readout=readout)
+            (root / "garrysmod/shaders/fxc" / (key + ".vcs")).write_bytes(packed)
+            for f, text in zip(inputs, outputs, strict=True):
+                f.write_text(text)
         binary = root / "bin/win64/gmod.exe"
         flags = "-language english -game garrysmod -insecure -noaddons -noworkshop -nojoy -novid -dev +developer 2 +mat_queue_mode 0 +volume 0 -windowed -w 640 -h 480 -condebug +sv_lan 1 +maxplayers 1 +map gm_flatgrass".split()
         if args.release:
             flags[flags.index("+developer") + 1] = "0"
             flags[flags.index("-w") + 1] = "960"
             flags[flags.index("-h") + 1] = "680"
+        if args.flashlight:
+            flags[flags.index("-w") + 1] = "800"
+            flags[flags.index("-h") + 1] = "600"
+            flags[0:0] = "+mp_flashlight 1 +r_flashlightdepthtexture 1 +r_shadowrendertotexture 1 +r_shadows 1".split()
+        done = "beam_end.png" if args.flashlight else "lilcheck.txt"
         print("Running isolated client", flush=True)
         info = subprocess.STARTUPINFO()
         info.dwFlags |= subprocess.STARTF_USESHOWWINDOW
@@ -303,7 +354,7 @@ def main():
                               env=dict(os.environ, LILTOON_LOG="2")) as proc:
             try:
                 for _ in range(145):
-                    if proc.poll() is not None or (root / "garrysmod/data/lilcheck.txt").exists():
+                    if proc.poll() is not None or (root / "garrysmod/data" / done).exists():
                         break
                     log = root / "garrysmod/console.log"
                     if log.exists() and b"ParseMaterialVars got more than" in log.read_bytes():
@@ -336,6 +387,8 @@ def main():
             if (root / name).exists():
                 shutil.copyfile(root / name, report / f"{args.total}-{Path(name).name}")
         print("Exit", proc.returncode, [x.name for x in root.glob("*.mdmp")])
+        if args.flashlight:
+            return verify_flashlight(root, report)
         if (root / "garrysmod/console.log").exists():
             errors = [
                 line

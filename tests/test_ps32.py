@@ -15,6 +15,14 @@ class RegisterTests(unittest.TestCase):
         self.assertEqual(len(AMBIENT), 6)
         self.assertEqual(len(SLOTS), 22)
 
+    @unittest.skipUnless((BUILD / "flashlight_live.inc").is_file(), "Run build.py first")
+    def test_flashlight_registers(self):
+        live = list(map(int, (BUILD / "flashlight_live.inc").read_text().split(",")))
+        self.assertEqual(live, [57, 58, 59, 60, 64, 72, *range(74, 80), 87, 112, 125, 128, 129, 143, 144, 145])
+        path = PAYLOAD / "garrysmod/shaders/fxc/lilsrc_flashlight_ps30.vcs"
+        code = unpack(path.read_bytes(), count=1, token=0xFFFF0300)[0]
+        self.assertEqual(inspect(code)[0], set(range(6)) | set(SLOTS[:len(live)]))
+
     def test_reject_overflow(self):
         with self.assertRaises(ValueError):
             link((set(range(32, 55)), {}, []), list(range(32, 55)), {})
