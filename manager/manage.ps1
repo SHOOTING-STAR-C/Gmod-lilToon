@@ -28,6 +28,7 @@ $paths = @(
     $dll
     'garrysmod/shaders/fxc/lilsrc_model_vs30.vcs'
     'garrysmod/shaders/fxc/lilsrc_geometry_vs30.vcs'
+    'garrysmod/shaders/fxc/lilsrc_flashlight_ps30.vcs'
     'garrysmod/shaders/fxc/lilsrc_surface_ps30.vcs'
     "$addon/README_使用说明.md"
     "$addon/LICENSE"

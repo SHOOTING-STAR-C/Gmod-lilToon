@@ -52,12 +52,15 @@ report = dict(
 for name, size, token in (
     ("model_vs30", VS_COUNT, 0xFFFE0300),
     ("geometry_vs30", VS_COUNT, 0xFFFE0300),
+    ("flashlight_ps30", 1, 0xFFFF0300),
     ("surface_ps30", None, 0xFFFF0300),
 ):
     path = "garrysmod/shaders/fxc/lilsrc_" + name + ".vcs"
     b = (runtime / path).read_bytes()
     assert digest(runtime / path) == digest(payload / path)
     entries = unpack(b, count=size, token=token)
+    if name == "flashlight_ps30":
+        assert inspect(entries[0])[0] <= ALLOWED
     if name == "surface_ps30":
         # Slots 1..4 are reserved for shared outlines. Every other slot
         # must be referenced by a compiled built-in demo.

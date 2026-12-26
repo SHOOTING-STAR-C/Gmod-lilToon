@@ -59,7 +59,8 @@ class ManagerTests(unittest.TestCase):
             z.extractall(self.manager)
         self.manifest = self.manager / "Gmod-lilToon-core.sha256.json"
         self.files = json.loads(self.manifest.read_text(encoding="utf8"))
-        self.assertEqual(len(self.files), 26)
+        self.assertEqual(len(self.files), 27)
+        self.assertIn("garrysmod/shaders/fxc/lilsrc_flashlight_ps30.vcs", self.files)
         self.assertIn("garrysmod/shaders/fxc/lilsrc_geometry_vs30.vcs", self.files)
         for name in ["bin/win64/gmod.exe", "garrysmod/gameinfo.txt", "garrysmod/addons/user/x.txt"]:
             path = self.game / name
