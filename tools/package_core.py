@@ -21,7 +21,7 @@ SWITCHER_SHA256 = "834b9a0e98e8c048919f0dd1dcdd83d4b5edb7725feea856267effcd3d2fa
 
 def shader_switcher():
     """Ship the verified standalone binary in releases, build local changes for development."""
-    if os.environ.get("LILSOURCE_VERSION", "").strip().startswith("v"):
+    if not os.environ.get("SHADER_SWITCHER_SOURCE") and os.environ.get("LILSOURCE_VERSION", "").strip().startswith("v"):
         target = BUILD / "ShaderSwitcher.exe"
         if target.is_file() and hashlib.sha256(target.read_bytes()).hexdigest() == SWITCHER_SHA256:
             return target

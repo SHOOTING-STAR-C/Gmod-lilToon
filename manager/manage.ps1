@@ -310,13 +310,14 @@ function Read-Installation([switch]$AfterChange) {
     $hasReceipt = [IO.File]::Exists($receipt)
     $known = if ($hasReceipt) { Read-Hashes $receipt -Receipt } else { $release }
     $script:duplicates = @{}
+    $script:duplicateHashes = @{}
     $script:splitCore = $false
     $script:foreignHash = $null
     $script:occupied = $false
     # A standalone installer may have replaced just the shared DLL. A receipt
     # for lilToon never gives us ownership of the replacement.
     $liveDll = Get-SafeFile $root $dll
-    if (($hasReceipt -or $Action -eq 'Install') -and [IO.File]::Exists($liveDll)) {
+    if (($hasReceipt -or $Action -in 'Install','Update') -and [IO.File]::Exists($liveDll)) {
         $hash = Get-Digest $liveDll
         if ($hash -ne $known[$dll]) {
             $script:foreignHash = $hash
@@ -331,12 +332,17 @@ function Read-Installation([switch]$AfterChange) {
             $path = Get-SafeFile $folder $key
             if (![IO.File]::Exists($path)) { continue }
             if ($locations.ContainsKey($key)) {
-                if (!$hasReceipt -or $current[$key] -ne $known[$key] -or (Get-Digest $path) -ne $known[$key]) {
-                    throw "启用和停用目录存在内容不同或无法确认归属的重复组件 $key"
+                $otherHash = Get-Digest $path
+                $keepParked = if ($Action -eq 'Disable') { $true }
+                              elseif ($Action -in 'Install','Enable') { $false }
+                              else { $preferParked }
+                if ($hasReceipt) {
+                    if ($current[$key] -eq $known[$key]) { $keepParked = $false }
+                    elseif ($otherHash -eq $known[$key]) { $keepParked = $true }
                 }
-                # Only discard a second copy verified against the same receipt.
-                $duplicates[$key] = if ($preferParked) { $root } else { $disabled }
-                if ($preferParked) { $locations[$key] = $disabled }
+                $duplicates[$key] = if ($keepParked) { $root } else { $disabled }
+                $duplicateHashes[$key] = if ($keepParked) { $current[$key] } else { $otherHash }
+                if ($keepParked) { $locations[$key] = $disabled; $current[$key] = $otherHash }
                 continue
             }
             $locations.Add($key,$folder)
@@ -353,7 +359,7 @@ function Read-Installation([switch]$AfterChange) {
         return 'Absent'
     }
     if (!$AfterChange -and $duplicates.Count) {
-        Write-Host "发现 $($duplicates.Count) 份与安装记录一致的重复文件。下次操作时将合并相同副本。"
+        Write-Warning "发现 $($duplicates.Count) 份重复文件，操作时将覆盖或移除多余副本。"
     }
     if (!$AfterChange -and $occupied) {
         Write-Host '其他着色器正在使用主 DLL，lilToon 当前未生效。停用或卸载 lilToon 会保留当前 DLL。'
@@ -365,7 +371,14 @@ function Read-Installation([switch]$AfterChange) {
             foreach ($folder in @($root,$disabled)) {
                 $path = Get-SafeFile $folder $key
                 if (![IO.File]::Exists($path)) { continue }
-                if ($locations.ContainsKey($key)) { throw "启用和停用目录存在重复组件 $key" }
+                if ($locations.ContainsKey($key)) {
+                    $otherHash = Get-Digest $path
+                    $keepParked = $preferParked
+                    $duplicates[$key] = if ($keepParked) { $root } else { $disabled }
+                    $duplicateHashes[$key] = if ($keepParked) { $current[$key] } else { $otherHash }
+                    if ($keepParked) { $locations[$key] = $disabled; $current[$key] = $otherHash }
+                    continue
+                }
                 $locations.Add($key,$folder)
                 $current.Add($key,(Get-Digest $path))
                 if ($current[$key] -ne $legacyKnown[$key]) { $script:changedFiles += $key }
@@ -387,7 +400,7 @@ function Read-Installation([switch]$AfterChange) {
         }
         if (!$base -and $Action -in 'Install','Update') { $base = $locations[$key] }
         if (!$base -or $locations[$key] -ne $base) {
-            if (!$hasReceipt -or $current[$key] -ne $known[$key]) { throw "核心位置冲突 $key" }
+            if (!$hasReceipt -and $Action -notin 'Install','Update') { throw "核心位置冲突 $key" }
             $script:splitCore = $true
         }
         if ($current[$key] -ne $known[$key]) {
@@ -399,7 +412,8 @@ function Read-Installation([switch]$AfterChange) {
         }
     }
     $present = @($paths | Where-Object { $locations.ContainsKey($_) }).Count
-    $script:migrate = ($present -ne $paths.Count) -or ($legacyKeys.Count -gt 0)
+    $script:migrate = ($present -ne $paths.Count) -or ($legacyKeys.Count -gt 0) -or
+        ($changedFiles.Count -gt 0 -and $Action -in 'Enable','Disable')
     if ($hasReceipt -and !$locations.ContainsKey($dll)) { return 'Displaced' }
     if ($base -eq $disabled) { return 'Disabled' }
     return 'Enabled'
@@ -456,7 +470,7 @@ function Save-Receipt([string]$File, $Value, [string]$Name, $OldHash) {
 
 function Invoke-Change {
     $to = if ($goal -eq 'Disabled') { $disabled } else { $root }
-    $replace = ($migrate -and $goal -ne 'Absent') -or ($Action -in @('Install','Update') -and ($different -or $Action -eq 'Update'))
+    $replace = ($migrate -and $goal -ne 'Absent') -or ($Action -in @('Install','Update') -and ($different -or $changedFiles.Count -or $Action -eq 'Update'))
     $retire = $replace -or $goal -eq 'Absent'
     $prior = if ([IO.File]::Exists($receipt)) { Get-Digest $receipt }
     if ($replace) {
@@ -468,10 +482,10 @@ function Invoke-Change {
     }
     Assert-Idle
     foreach ($key in @($duplicates.Keys)) {
-        Move-Tracked (Get-SafeFile $duplicates[$key] $key) (Get-SafeFile $work "duplicates/$key") $current[$key]
+        Move-Tracked (Get-SafeFile $duplicates[$key] $key) (Get-SafeFile $work "duplicates/$key") $duplicateHashes[$key]
     }
     if ($takeover) {
-        Move-Tracked (Get-SafeFile $root $dll) $backupDll $foreignHash
+        Move-Tracked (Get-SafeFile $root $dll) (Get-SafeFile $work 'before/external-game_shader_dx9.dll') $foreignHash
     }
     if ($state -ne 'Absent' -and ($state -ne $goal -or $replace -or $splitCore)) {
         foreach ($key in @($current.Keys)) {
@@ -580,13 +594,13 @@ try {
         Write-Warning '以下旧版本遗留文件将在安装、更新或切换时移除'
         foreach ($key in $legacyKeys) { Write-Host (Get-SafeFile $locations[$key] $key) }
     }
-    $takeover = $occupied -and $Action -in 'Install','Enable'
+    $takeover = $occupied -and ($Action -in 'Install','Enable' -or ($Action -eq 'Update' -and $state -ne 'Disabled'))
     if ($takeover) {
-        $backupDll = Get-SafeFile $store ("backups/" + [IO.Path]::GetFileName($work) + "/game_shader_dx9.dll")
-        Write-Host '确认后将先备份当前 DLL，再切换到 lilToon。其他着色器的配套文件不会改动。'
+        Write-Warning '当前主 DLL 来自其他着色器或已被修改，将直接覆盖，不保留备份。'
     }
     if ($changedFiles.Count -or $takeover) {
-        Write-Host '以下文件已修改或来自其他着色器，请先确认是否需要备份。' -ForegroundColor Yellow
+        if ($Action -eq 'Status') { Write-Warning '以下文件已修改或来自其他着色器。' }
+        else { Write-Warning '以下文件已修改或来自其他着色器，操作时将覆盖或移除，不保留备份。' }
         if ($takeover) { Write-Host (Get-SafeFile $root $dll) }
         foreach ($key in $changedFiles) { Write-Host (Get-SafeFile $locations[$key] $key) }
     }
@@ -620,7 +634,7 @@ try {
     }
     if ($Action -eq 'Status') {
         if ($state -eq 'Displaced') {
-            Write-Host '如需恢复 lilToon，请退出游戏，双击“01-一键安装.cmd”。有其他 DLL 时会先询问并备份。'
+        Write-Host '如需恢复 lilToon，请退出游戏，双击“01-一键安装.cmd”。其他 DLL 将被覆盖。'
         } elseif ($splitCore) {
             Write-Host '文件分布在游戏和停用目录。请退出游戏后重新启用或停用 lilToon，整理已核对的文件。'
         } elseif ($state -ne 'Absent' -and ($migrate -or $changedFiles.Count)) {
@@ -650,7 +664,7 @@ try {
         'Update' {
             if (!$release.Count -or ![IO.File]::Exists($archive)) { throw '更新包不完整，未修改游戏文件。' }
             $content = Read-Archive
-            if ($state -eq 'Disabled' -or $occupied) { 'Disabled' } else { 'Enabled' }
+            if ($state -eq 'Disabled') { 'Disabled' } else { 'Enabled' }
         }
         'Enable' { 'Enabled' }
         'Disable' { 'Disabled' }
@@ -661,22 +675,17 @@ try {
         $content = Read-Archive
         Write-Host "需要先用本地包 $packageLabel 补齐或替换旧版文件。" -ForegroundColor Yellow
     }
-    $needsChange = $migrate -or ($Action -eq 'Install' -and $different) -or $Action -eq 'Update'
+    $needsChange = $migrate -or ($Action -eq 'Install' -and ($different -or $changedFiles.Count)) -or $Action -eq 'Update'
     if ($state -eq $goal -and !$needsChange -and !$duplicates.Count -and !$splitCore) {
         Write-Host "lilToon $($labels[$state])，无需重复操作。没有修改游戏文件。" -ForegroundColor Green
         exit 0
     }
     Assert-Idle
     if ($CheckOnly) { Write-Host "预检通过。预期结果为「$($labels[$goal])」。本次没有修改游戏文件。"; exit 0 }
-    $overwrite = $migrate -or $Action -in 'Install','Update','Uninstall'
-    if (($changedFiles.Count -and $overwrite) -or $takeover) {
-        $verb = if ($goal -eq 'Absent') { '删除' } else { '覆盖' }
-        $prompt = if ($takeover) { '将覆盖当前 DLL，原 DLL 会自动备份。其他列出的改动请自行备份。' }
-                  else { "将$verb 上面列出的文件，不保留备份。" }
+    if ($Action -eq 'Uninstall' -and $changedFiles.Count) {
+        $prompt = '卸载将删除上面列出的改动文件，不保留备份。'
         if ($Gui) {
-            # Bind confirmation to the observed files and exact replacement.
             $items = @($root,$Action,$state,$goal,$packageVersion)
-            if ($takeover) { $items += "external=$foreignHash" }
             foreach ($key in ($current.Keys | Sort-Object)) { $items += "$key=$($current[$key])" }
             foreach ($key in ($release.Keys | Sort-Object)) { $items += "$key=$($release[$key])" }
             $sha = [Security.Cryptography.SHA256]::Create()
@@ -715,7 +724,6 @@ try {
         'Absent' { '卸载完成。已移除游戏里的 lilToon，模型和切换器版本库未改动。' }
     }
     Write-Host "`n$result" -ForegroundColor Green
-    if ($takeover) { Write-Host "原 DLL 已备份到  $backupDll" }
     if ($goal -ne 'Absent') { Show-NextStep $goal }
 } catch {
     Show-Problem $_.Exception.Message
