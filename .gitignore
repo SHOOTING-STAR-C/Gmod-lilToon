@@ -24,3 +24,6 @@ Thumbs.db
 
 # Local runtime logs
 *.log
+
+# Local camera path addon
+/runtime/lilsource_camera_path/
