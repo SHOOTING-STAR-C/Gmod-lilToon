@@ -60,13 +60,15 @@ $game = 'D:/SteamLibrary/steamapps/common/GarrysMod'
 
 ## 文件归属与备份
 
-管理器只管下面这 25 个核心文件（加上管理记录）。它不会递归删 addon 目录，多出来的文件和空文件夹可能留着。
+管理器只管下面这 27 个核心文件（加上管理记录）。它不会递归删 addon 目录，多出来的文件和空文件夹可能留着。
 
 ```text
 GarrysMod/
 ├── bin/win64/game_shader_dx9.dll
 └── garrysmod/
     ├── shaders/fxc/lilsrc_model_vs30.vcs
+    ├── shaders/fxc/lilsrc_geometry_vs30.vcs
+    ├── shaders/fxc/lilsrc_flashlight_ps30.vcs
     ├── shaders/fxc/lilsrc_surface_ps30.vcs
     └── addons/lilsource_core/
         ├── lua/autorun/client/lilsource_status.lua

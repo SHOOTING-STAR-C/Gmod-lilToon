@@ -128,7 +128,7 @@
 
 ## 三段阴影贴图
 
-开了 `$useshadow 1` 后，会沿主 UV 读阴影颜色图和遮罩。注意这里说的是材质自己的明暗带，地图投射的阴影和手电深度图还没接。
+开了 `$useshadow 1` 后，会沿主 UV 读阴影颜色图和遮罩。它控制材质自己的明暗带。玩家手电和投射灯的阴影由引擎单独提供，地图投射阴影仍未接入。
 
 | 参数 | 计算方式 |
 |---|---|
@@ -140,6 +140,14 @@
 | `$shadownormalstrength`、`$shadow2ndnormalstrength`、`$shadow3rdnormalstrength` | 分段控制法线贴图的影响：0 用原始法线，1 用扰动后的法线 |
 | `$backfaceforceshadow` | 控制背面额外变暗多少，得先让材质允许显示背面 |
 
+## 玩家手电和投射灯
+
+新版核心自动接收 Source 手电和 `ProjectedTexture`。安装时同步更新 DLL 和 `lilsrc_flashlight_ps30.vcs`，已有模型包无需重编。灯光按投影纹理、距离、表面法线和可用的阴影深度图叠加。`$asunlit 1` 会让材质保持不受光，`$monochromelighting 1` 会把彩色灯光转成灰度。
+
+手电使用主图、调色、透明遮罩和两层法线。光照过渡由第一段阴影的 `$shadowborder`、`$shadowblur` 和 `$shadownormalstrength` 控制，阴影侧按 `$shadowcolor`、`$shadowstrength` 和 `$shadowstrengthmask` 的红通道调色。`$useshadow 0` 关闭这层染色。强光会按 RGB 峰值等比例压低，减轻暗处脸部过曝。手电不会额外叠加镜面高光。
+
+第二、第三主图的颜色和透明度变化暂未纳入追加光照。自发光、MatCap 和描边只在原来的绘制通道中处理。
+
 ## 描边
 
 `$useoutline 1` 且 `$outlinewidth` 大于 0 时，表面画完会再画一次背面外壳。宽度按厘米换算成 Source 单位，默认 0.08。`$outlinefixwidth` 在一米以内按相机距离缩小外扩量，远了还是按几何宽度投。`$outlinezbias` 直接偏移归一化深度，建议从 0 开始试。
@@ -147,6 +155,15 @@
 可选的 `"$outlinewidthmask" "models/example/outline_width"` 使用线性 VTF 的红通道。黑色不外扩，灰度按比例缩小，白色保留全宽。建议用 RGBA8888。按网格 UV0 在顶点处采样，细节受网格密度限制。已用 `widthUV` 烘焙的模型保留解码设置，贴图可用时直接取代烘焙宽度。没有遮罩的普通材质沿用统一宽度。更新核心时请同时替换 DLL 和两个顶点程序。
 
 `$outlinecolor` 是线性 RGBA，乘 `$outlinetex`。`$outlineenablelighting` 控制环境光和主光对描边的影响。透明和裁切物体沿用底图和全局 Alpha 遮罩；多层主图单独改写过的 Alpha 暂时不会在描边上重算。开口网格、分裂法线、互相穿插的薄片、多层半透明网格，都可能露出背面或者出接缝。
+
+暗处保持亮色的描边可以这样写。这里的颜色是线性 RGBA，蓝色分量高于 1。外侧光晕还需要画面支持 HDR 和 Bloom。描边不会照亮附近物体。
+
+```text
+"$useoutline" "1"
+"$outlinewidth" "0.12"
+"$outlinecolor" "[0.1 0.8 2 1]"
+"$outlineenablelighting" "0"
+```
 
 ### 描边纹理和受光
 

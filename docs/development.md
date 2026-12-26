@@ -36,7 +36,7 @@ python -B tools/check_budget.py
 python -B -m unittest discover -s tests -v
 ```
 
-构建器生成 16 个普通顶点程序、16 个[几何扩展程序](geometry.md)和 926 个离线像素模板。公共像素包只保留基础槽、描边和内置示例。
+构建器生成 16 个普通顶点程序、16 个[几何扩展程序](geometry.md)和 926 个离线像素模板。表面像素包只保留基础槽、描边和内置示例。手电另有一个共享像素程序，使用独立的实时行表。
 
 [原生检查](../tools/check_runtime.py) 会在单独的 Python 进程里加载 DLL，核对接口、参数总数、全部参数名和顺序、自定义参数的类型和默认值、程序数量和 SM3 标记。默认写 `build/library_check.json`，用临时目录时写 `build/staging_check.json`；加 `--installed` 则检查实际游戏目录并写 `build/installed_check.json`。它不启动游戏，所以确认不了地图里的最终画面。
 
@@ -80,7 +80,10 @@ python -B -m tools.probe_capacity --total 1024
 python -B -m tools.check_engine --total 255
 python -B -m tools.check_engine --total 256 --surface
 python -B -m tools.check_engine --release
+python -B -m tools.check_engine --flashlight
 ```
+
+`--flashlight` 并排放置 lilToon 和原生材质的油桶，比较关灯、玩家手电、红色投射灯、投射灯开启阴影和关灯恢复后的中心像素。截图、日志和 RGB 均值保存在 `build/engine-check/flashlight/`。它只验证受光和恢复，遮挡轮廓还需另测。
 
 第一条只做离线检查。后面几条会跑[隔离客户端](../tools/check_engine.py)，需要 Steam 已登录、游戏已退出，系统临时目录还得有大约 10 GB 空余。脚本把必要的游戏资源复制到临时目录，禁掉创意工坊、插件和联机，打开 `gm_flatgrass` 单人地图，测完就结束这个副本。别把测试 DLL 装进正常的游戏目录。`--total 257` 是故意触发引擎报错的负对照，只能在隔离测试里用。
 
