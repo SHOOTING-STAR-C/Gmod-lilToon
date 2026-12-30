@@ -7,7 +7,7 @@ import os
 from pathlib import Path
 
 from lib.contract import VS_COUNT, parameters
-from lib.builtin import OUTLINES, pack_name
+from lib.builtin import RESERVED_OUTLINES, pack_name
 import re
 from lib.paths import BUILD as build
 from lib.paths import PAYLOAD, ROOT, game_root
@@ -52,7 +52,7 @@ report = dict(
 for name, size, token in (
     ("model_vs30", VS_COUNT, 0xFFFE0300),
     ("geometry_vs30", VS_COUNT, 0xFFFE0300),
-    ("flashlight_ps30", 1, 0xFFFF0300),
+    ("flashlight_ps30", 2, 0xFFFF0300),
     ("surface_ps30", None, 0xFFFF0300),
 ):
     path = "garrysmod/shaders/fxc/lilsrc_" + name + ".vcs"
@@ -60,11 +60,10 @@ for name, size, token in (
     assert digest(runtime / path) == digest(payload / path)
     entries = unpack(b, count=size, token=token)
     if name == "flashlight_ps30":
-        assert inspect(entries[0])[0] <= ALLOWED
+        assert all(inspect(code)[0] <= ALLOWED for code in entries.values())
+        assert entries[0] != entries[1]
     if name == "surface_ps30":
-        # Slots 1..4 are reserved for shared outlines. Every other slot
-        # must be referenced by a compiled built-in demo.
-        visited = set(range(1 + len(OUTLINES)))
+        visited = set(range(1 + RESERVED_OUTLINES))
         demos = sorted((payload / "garrysmod/materials/lilsource").glob("*.vmt"))
         assert len(demos) == 8
         header = (build / "addon_abi.inc").read_text(encoding="ascii")
@@ -76,7 +75,7 @@ for name, size, token in (
             assert wire and wire[3] == abi[1] and wire[2] == core_key[1], demo
             assert wire[2] == pack_name(wire[3], b), demo
             main, pre = int(wire[1][4:8], 16), int(wire[1][12:], 16)
-            assert main > len(OUTLINES) and (not pre or pre > len(OUTLINES))
+            assert main > RESERVED_OUTLINES and (not pre or pre > RESERVED_OUTLINES)
             visited.update((main, pre))
         assert visited == set(entries)
         for index, code in entries.items():

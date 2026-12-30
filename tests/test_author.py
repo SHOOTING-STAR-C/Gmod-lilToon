@@ -36,11 +36,46 @@ class AuthorTests(unittest.TestCase):
         self.src = self.inputs / "a.vmt"
         self.src.write_text(SOURCE, encoding="utf-8")
 
-    def compile(self, name, *, fail=False):
+    def compile(self, name, *, fail=False, version=None):
         out = self.root / name
-        p = subprocess.run([EXE, self.materials, self.inputs.name, out], capture_output=True)
+        options = ["--shader-version", version] if version is not None else []
+        p = subprocess.run([EXE, *options, self.materials, self.inputs.name, out], capture_output=True)
         self.assertEqual(p.returncode != 0, fail, p.stderr)
         return out
+
+    def test_shader_versions(self):
+        text = SOURCE.replace('"$lowlightlift" "0.41"', '"$translucent" "1" "$precutoff" "0.5"')
+        self.src.write_text(text, encoding="utf8")
+        current = (BUILD / "pair_abi.txt").read_text().strip()
+        # 同一份透明材质由两个历史版本的作者工具分别编译得到的 VCS 摘要。
+        historical = {"1.1.5": "6576c6b162c01359", "1.1.6": "60506f3aa16e0cd8"}
+        for version, abi, lift, stride in (
+            ("1.1.5", "93aeadd5a85a", "0.65", 1),
+            ("1.1.6", "8c630916855e", "0.65", 2),
+            ("latest", current, "0", 2),
+        ):
+            with self.subTest(version=version):
+                addon = self.compile(version, version=version)
+                [path] = (addon / "shaders/fxc").glob("*.vcs")
+                self.assertTrue(path.stem.startswith(f"glt_{abi}_"))
+                if version in historical:
+                    self.assertEqual(path.stem, f"glt_{abi}_{historical[version]}_ps30")
+                else:
+                    default = self.compile("default")
+                    self.assertEqual((default / "shaders/fxc" / path.name).read_bytes(), path.read_bytes())
+                programs = unpack(path.read_bytes(), token=0xFFFF0300)
+                bound = (addon / "materials/衣服/a.vmt").read_text(encoding="utf8")
+                self.assertIn(f'"$lowlightlift" "{lift}|d1|', bound)
+                wire = bound.split("|d1|")[1].split("|")[0]
+                self.assertEqual(int(wire[4:8], 16), 1)
+                self.assertIn(int(wire[12:], 16), (1, 1 + stride))
+                self.assertNotEqual(wire[8:], "ffff0000")
+                self.assertEqual(len(programs), max(int(wire[12:], 16), 1) + stride)
+                self.assertEqual(self.src.read_text(encoding="utf8"), text)
+        self.assertFalse(self.compile("unknown", version="9.9.9", fail=True).exists())
+        self.src.with_suffix(".packed.json").write_text('{"_VertexLightStrength":1}')
+        self.assertFalse(self.compile("unsupported", version="1.1.6", fail=True).exists())
+        self.compile("current")
 
     def test_packed_config(self):
         import json
@@ -147,7 +182,7 @@ class AuthorTests(unittest.TestCase):
         self.src.write_text(SOURCE.replace('"$lowlightlift" "0.41"', pre), encoding="utf-8")
         out = self.compile("transparent")
         text = (out / "materials/衣服/a.vmt").read_text(encoding="utf-8")
-        wire = re.search(r"0\.65\|d1\|([0-9a-f]{16})\|", text)[1]
+        wire = re.search(r'"0\|d1\|([0-9a-f]{16})\|', text)[1]
         self.assertNotEqual(wire[8:], "ffff0000")
         [path] = (out / "shaders/fxc").glob("*.vcs")
         codes = unpack(path.read_bytes(), token=0xFFFF0300)

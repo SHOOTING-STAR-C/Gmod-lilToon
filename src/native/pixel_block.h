@@ -11,11 +11,18 @@ struct PixelBlock {
         struct LivePlan { int count; unsigned char live[22]; };
 #include "addon_live.inc"
 #include "pixel_live.inc"
+#include "v1_1_6/addon_live.inc"
+#include "v1_1_6/pixel_live.inc"
         static_assert(sizeof(pixelPlans) == sizeof(livePlans));
+        static_assert(sizeof(legacyPixelPlans) == sizeof(legacyLivePlans));
+        static_assert(sizeof(legacyLivePlans) == sizeof(livePlans));
         static_assert(sizeof(livePlans) / sizeof(livePlans[0]) == Compact::CoverageFirst + Compact::CoverageOffset);
         const bool match = program == route.logical && route.slot > 0 &&
                            program >= 0 && program < int(sizeof(livePlans) / sizeof(livePlans[0]));
-        const LivePlan *selected = &(match && route.pixel ? pixelPlans : livePlans)[match ? program : 0];
+        const bool pixel = match && route.pixel;
+        const LivePlan *plans = route.legacy ? (pixel ? legacyPixelPlans : legacyLivePlans)
+                                            : (pixel ? pixelPlans : livePlans);
+        const auto &selected = plans[match ? program : 0];
         Diag::program(program, match ? route.slot : 0);
         if (!match) {
             static thread_local bool warned = false;
@@ -24,19 +31,22 @@ struct PixelBlock {
                               route.logical, program, route.slot);
             warned = true;
         }
-        upload(api, selected->live, selected->count);
+        upload(api, selected.live, selected.count);
         api->SetPixelShaderIndex(match ? route.slot : 0);
     }
 
-    void submitFlashlight(IShaderDynamicAPI *api) const {
+    void submitFlashlight(IShaderDynamicAPI *api, int slot) const {
         static constexpr unsigned char live[] = {
 #include "flashlight_live.inc"
         };
-        static_assert(sizeof(live) <= 22);
+        static constexpr unsigned char legacy[] = {
+#include "v1_1_6/flashlight_live.inc"
+        };
+        static_assert(sizeof(live) <= 22 && sizeof(legacy) <= 22);
         // ps32.link maps c80..85 to c0..5. The light pass never needs the ambient cube.
         api->SetPixelShaderConstant(0, rows[80], 6);
-        upload(api, live, sizeof(live));
-        api->SetPixelShaderIndex(0);
+        upload(api, slot ? legacy : live, slot ? sizeof(legacy) : sizeof(live));
+        api->SetPixelShaderIndex(slot);
     }
 
     void upload(IShaderDynamicAPI *api, const unsigned char *live, int count) const {

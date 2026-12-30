@@ -6,10 +6,12 @@
 // Logical programs L,P -> dynamic combos S,Q (ffff0000 = absent prepass).
 // Only compiled addon bindings are accepted.
 namespace Addon {
+constexpr int OutlineCount = 4;
 struct Route {
     int logical = -1;
     int slot = 0;
     bool pixel = false;
+    bool legacy = false;
 };
 struct Binding {
     const char *name = nullptr;
@@ -23,12 +25,20 @@ struct Binding {
     // standard/pixel slots, including the separate transparent prepass.
     Route pass(bool depth, int extraLights) const {
         Route r = depth ? pre : main;
+        r.legacy = legacy;
         if (paired && extraLights > 0 && r.slot > 0) {
             ++r.slot;
             r.pixel = true;
         }
         return r;
     }
+    // 同一帧可交替绘制不同版本。所有附加通道均从本次材质绑定选择。
+    Route outline(int logical, bool extended, bool coverage) const {
+        const int slot = 1 + int(extended) + 2 * int(coverage) + (legacy ? OutlineCount : 0);
+        return {logical, slot, false, legacy};
+    }
+    int flashlightSlot() const { return legacy ? 1 : 0; }
+    bool widenBands() const { return legacy && paired; }
 };
 inline Binding read(IMaterialVar *v) {
     if (v->GetType() != MATERIAL_VAR_TYPE_STRING)
@@ -48,9 +58,9 @@ inline Binding read(IMaterialVar *v) {
         memcmp(end - 5, "_ps30", 5))
         return b;
     // 旧包自带像素程序，沿用发布时的寄存器布局和补光方式。
-    const bool oldStandard = !memcmp(p+21, "glt_93aeadd5a85a_", head);
-    const bool oldPixel = !memcmp(p+21, "glt_d1c7eec7928f_", head);
-    const bool oldPair = !memcmp(p+21, "glt_8c630916855e_", head);
+    const bool oldStandard = !memcmp(p+21, "glt_" LIL_LEGACY_ABI "_", head);
+    const bool oldPixel = !memcmp(p+21, "glt_" LIL_LEGACY_PIXEL_ABI "_", head);
+    const bool oldPair = !memcmp(p+21, "glt_" LIL_LEGACY_PAIR_ABI "_", head);
     b.legacy = oldStandard || oldPixel || oldPair;
     b.paired = oldPair || !memcmp(p+21, "glt_" LIL_PAIR_ABI "_", head);
     const bool pixelOnly = oldPixel || !memcmp(p+21, "glt_" LIL_PIXEL_ABI "_", head);
@@ -81,7 +91,7 @@ inline bool valid(const Binding &b, int limit) {
     if (b.paired && (count % 2 != 1 || b.main.slot % 2 != 1 ||
                      (b.pre.slot && b.pre.slot % 2 != 1)))
         return false;
-    const int reserved = shader == b.name ? 0 : 4;
+    const int reserved = shader == b.name ? 0 : 2 * OutlineCount;
     return b.main.logical < limit && b.main.slot > reserved && b.main.slot < count &&
            ((b.pre.logical == 65535 && b.pre.slot == 0) ||
             (b.pre.logical < limit && b.pre.slot > reserved && b.pre.slot < count));

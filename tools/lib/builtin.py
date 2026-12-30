@@ -5,9 +5,9 @@ from . import vcs
 from .contract import OUTLINE_EXT, P1_OFFSET, PS_OUTLINE
 from .ps32 import inspect, specialize
 
-# The shared VCS keeps the installer's stable path. Its first four nonzero
-# slots contain fully dynamic outlines, shared by every model.
+# 公共槽 1–4 和 5–8 的顺序与 Binding::outline 一致。
 OUTLINES = (PS_OUTLINE, OUTLINE_EXT, PS_OUTLINE + P1_OFFSET, OUTLINE_EXT + P1_OFFSET)
+RESERVED_OUTLINES = 2 * len(OUTLINES)
 
 
 def pack_name(abi, data):
@@ -17,10 +17,11 @@ def pack_name(abi, data):
     return f"glt_{abi}_{digest:016x}_ps30"
 
 
-def bind(abi, programs, sources, records, *, shared=False, readout=None):
+def bind(abi, programs, sources, records, *, legacy_programs=None, readout=None):
     slots = [specialize(0, inspect(programs[0]))]
-    if shared:
-        slots.extend(specialize(i, inspect(programs[i])) for i in OUTLINES)
+    if legacy_programs is not None:
+        for bank in (programs, legacy_programs):
+            slots.extend(specialize(i, inspect(bank[i])) for i in OUTLINES)
     assigned = {}
     descriptors = []
     for passes in records:

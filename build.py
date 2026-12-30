@@ -25,16 +25,9 @@ from tools.lib.registration import validate_release
 
 def compile_programs(game, sdk, fxc, materials, compiler):
     vcs.configure(game, sdk)
-    # Shared additive pass. Keep the model-specific templates and ABI independent.
-    from tools.lib import ps32
+    from tools.lib.quality import LEGACY_ABIS, build_flashlights, build_legacy, build_quality
 
-    beam = SHADERS / "flashlight_ps30.hlsl"
-    source = vcs.expand(beam).encode()
-    parsed = ps32.inspect(vcs.compile_shader(beam, "ps_3_0", {}, code=source))
-    live = sorted(parsed[0].difference(ps32.AMBIENT))
-    code = ps32.link(parsed, live, {})
-    (fxc / "lilsrc_flashlight_ps30.vcs").write_bytes(vcs.pack([code], source))
-    (BUILD / "flashlight_live.inc").write_text(",".join(map(str, live)), encoding="ascii")
+    build_flashlights(BUILD, fxc)
 
     vertex = SHADERS / "model_vs30.hlsl"
     pixel = SHADERS / "surface_ps30.hlsl"
@@ -74,13 +67,18 @@ def compile_programs(game, sdk, fxc, materials, compiler):
 
             (BUILD / "reference_ps30.vcs").write_bytes(vcs.pack(programs, source))
             abi = templates(BUILD, programs)
-            from tools.lib.quality import build_quality
             pixel_abi, pair_abi = build_quality(BUILD, variants, abi)
+            legacy_programs = build_legacy(BUILD, variants)
+            if set((abi, pixel_abi, pair_abi)).intersection(LEGACY_ABIS):
+                raise ValueError("新版和旧版不能共用同一个 ABI")
             demos = sorted(MATERIALS.glob("*.vmt"))
             texts = [p.read_text(encoding="utf-8-sig") for p in demos]
             records = capture(*compiler, BUILD, texts)
-            key, binary, bound = bind(abi, programs, texts, records, shared=True)
+            key, binary, bound = bind(abi, programs, texts, records, legacy_programs=legacy_programs)
             (BUILD / "addon_abi.inc").write_text(
+                f'#define LIL_LEGACY_ABI "{LEGACY_ABIS[0]}"\n'
+                f'#define LIL_LEGACY_PIXEL_ABI "{LEGACY_ABIS[1]}"\n'
+                f'#define LIL_LEGACY_PAIR_ABI "{LEGACY_ABIS[2]}"\n'
                 f'#define LIL_PIXEL_ABI "{pixel_abi}"\n#define LIL_PAIR_ABI "{pair_abi}"\n'
                 f'#define LIL_ADDON_ABI "{abi}"\n#define LIL_CORE_KEY "{key}"\n',
                 encoding="ascii",

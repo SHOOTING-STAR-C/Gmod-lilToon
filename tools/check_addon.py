@@ -8,7 +8,8 @@ from .lib.builtin import pack_name
 from .lib.packed import pack
 from .lib.paths import BUILD, PAYLOAD, VSDEVCMD
 from .lib.profile_rows import capture
-from .lib.ps32 import ALLOWED, AMBIENT, inspect, link, live_rows
+from .lib.ps32 import ALLOWED, AMBIENT, inspect, link, live_rows, specialize
+from .lib.quality import LEGACY_ABIS
 from .lib.vcs import unpack
 
 
@@ -42,15 +43,19 @@ def check(root, addon):
 
     [path] = (addon / "shaders/fxc").glob("glt_*_ps30.vcs")
     packed = unpack(path.read_bytes(), token=0xFFFF0300)
-    logical = unpack((BUILD / "reference_ps30.vcs").read_bytes())
-    public = unpack((PAYLOAD / "garrysmod/shaders/fxc/lilsrc_surface_ps30.vcs").read_bytes())
-    assert packed[0] == public[0]
-    abi = (BUILD / "templates.bin").read_bytes()[:12].decode()
-    pair = (BUILD / "pair_abi.txt").read_text().strip()
+    legacy = path.stem.startswith(tuple(f"glt_{abi}_" for abi in LEGACY_ABIS))
+    folder = BUILD / "v1_1_6" if legacy else BUILD
+    logical = unpack((folder / "reference_ps30.vcs").read_bytes())
+    assert packed[0] == specialize(0, inspect(logical[0]))
+    if not legacy:
+        public = unpack((PAYLOAD / "garrysmod/shaders/fxc/lilsrc_surface_ps30.vcs").read_bytes())
+        assert packed[0] == public[0]
+    abi = (folder / "templates.bin").read_bytes()[:12].decode()
+    pair = (folder / "pair_abi.txt").read_text().strip()
     paired = path.stem.startswith("glt_" + pair + "_")
     assert path.stem == pack_name(pair if paired else abi, path.read_bytes())
     if paired:
-        high = unpack((BUILD / "pixel_reference.vcs").read_bytes())
+        high = unpack((folder / "pixel_reference.vcs").read_bytes())
     sources = []
     bindings = []
     for file in sorted((addon / "materials").rglob("*.vmt")):
@@ -71,7 +76,7 @@ def check(root, addon):
         assert (addon / "materials" / (native + ".vmt")).read_bytes() == (root / (native + ".vmt")).read_bytes()
     used = {0}
     count = 0
-    rows = capture(*compiler_environment(VSDEVCMD), BUILD, sources)
+    rows = capture(*compiler_environment(VSDEVCMD), BUILD, sources, legacy=legacy)
     for expected, actual in zip(bindings, rows, strict=True):
         for (program, slot), (index, block) in zip(expected, actual, strict=True):
             assert program == index and slot > 0

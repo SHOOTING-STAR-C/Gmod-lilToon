@@ -2,18 +2,37 @@
 //! Keep the shared C++ row evaluator as the sole source of material semantics.
 mod packed;
 use std::{
-    collections::{BTreeMap, HashMap},
+    collections::{BTreeMap, HashMap, HashSet},
     env,
     ffi::{c_char, CString},
     fs,
     path::{Component, Path, PathBuf},
-    process,
+    process, str,
 };
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 const PAIR_ABI: &str = env!("LIL_PAIR_ABI");
 const PIXEL_LIBRARY: &[u8] = include_bytes!(env!("LIL_PIXEL_TEMPLATES"));
 const LIBRARY: &[u8] = include_bytes!(env!("LIL_TEMPLATES"));
+const LEGACY_LIBRARY: &[u8] = include_bytes!(env!("LIL_LEGACY_TEMPLATES"));
+const LEGACY_PIXEL_LIBRARY: &[u8] = include_bytes!(env!("LIL_LEGACY_PIXEL_TEMPLATES"));
+const LEGACY_PAIR_ABI: &str = env!("LIL_LEGACY_PAIR_ABI");
+
+#[derive(Clone, Copy, PartialEq)]
+enum Version {
+    V115,
+    V116,
+    Latest,
+}
+impl Version {
+    fn abi(self) -> &'static str {
+        match self {
+            Self::V115 => str::from_utf8(&LEGACY_LIBRARY[..12]).expect("旧版 ABI 格式错误"),
+            Self::V116 => LEGACY_PAIR_ABI,
+            Self::Latest => PAIR_ABI,
+        }
+    }
+}
 #[repr(C)]
 #[derive(Clone, Copy)]
 struct Pass {
@@ -21,7 +40,7 @@ struct Pass {
     rows: [[u8; 16]; 148],
 }
 extern "C" {
-    fn evaluate(entries: *const *const c_char, count: i32, out: *mut Pass) -> i32;
+    fn evaluate(entries: *const *const c_char, count: i32, out: *mut Pass, legacy: i32) -> i32;
 }
 
 struct Template {
@@ -49,16 +68,24 @@ fn templates(source: &'static [u8]) -> Vec<Template> {
     library
 }
 struct Pack {
+    version: Version,
     library: Vec<Template>,
-    pixel: Vec<Template>,
+    pixel: Option<Vec<Template>>,
     slots: HashMap<(Vec<u8>, Vec<u8>), usize>,
 }
 impl Pack {
-    fn new() -> Self {
-        let library = templates(LIBRARY);
-        let pixel = templates(PIXEL_LIBRARY);
+    fn new(version: Version) -> Self {
+        let library = templates(if version == Version::Latest { LIBRARY } else { LEGACY_LIBRARY });
+        let pixel = match version {
+            Version::V115 => None,
+            Version::V116 => Some(templates(LEGACY_PIXEL_LIBRARY)),
+            Version::Latest => Some(templates(PIXEL_LIBRARY)),
+        };
         let slots = HashMap::new();
-        Self { library, pixel, slots }
+        Self { version, library, pixel, slots }
+    }
+    fn stride(&self) -> usize {
+        if self.pixel.is_some() { 2 } else { 1 }
     }
     fn assign(&mut self, pass: &Pass) -> Result<String> {
         let logical = pass.program as usize;
@@ -70,21 +97,25 @@ impl Pack {
             }
             Ok(code)
         };
-        let pair = (bind(&self.library)?, bind(&self.pixel)?);
-        // Odd IDs are standard. The adjacent even ID must use the same VMT.
-        let next = self.slots.len() * 2 + 1;
+        let pixel = self.pixel.as_deref().map(&bind).transpose()?.unwrap_or_default();
+        let pair = (bind(&self.library)?, pixel);
+        // 1.1.5 每个通道只占一个槽。双程序包从奇数槽开始，紧跟对应的逐像素程序。
+        let stride = self.stride();
+        let next = self.slots.len() * stride + 1;
         let slot = *self.slots.entry(pair).or_insert(next);
-        if slot + 1 >= 65535 {
+        if slot + stride > 65535 {
             return Err("too many combos, split this collection".into());
         }
         Ok(format!("{logical:04x}{slot:04x}"))
     }
     fn encode(self) -> Result<Vec<u8>> {
-        let mut programs = vec![Vec::new(); self.slots.len() * 2 + 1];
+        let mut programs = vec![Vec::new(); self.slots.len() * self.stride() + 1];
         programs[0] = self.library[0].code.to_vec();
         for ((standard, pixel), id) in self.slots {
             programs[id] = standard;
-            programs[id + 1] = pixel;
+            if self.pixel.is_some() {
+                programs[id + 1] = pixel;
+            }
         }
         let mut out = vec![0; 48];
         let mut block = Vec::new();
@@ -231,7 +262,7 @@ fn compile(path: &Path, pack: &mut Pack) -> Result<Material> {
             return Err("expected material block".into());
         }
         let insert = header.pos;
-        let mut generated = std::collections::HashSet::new();
+        let mut generated = HashSet::new();
         let mut params = Lexer {
             src: &lines,
             pos: 0,
@@ -266,7 +297,8 @@ fn compile(path: &Path, pack: &mut Pack) -> Result<Material> {
     let insert = lexer.pos;
     let mut range = insert..insert;
     let mut supplied_lift = false;
-    let mut lift = 0.0f32;
+    let legacy = pack.version != Version::Latest;
+    let mut lift = if legacy { 0.65f32 } else { 0.0f32 };
     let mut fields = Vec::new();
     let mut fallback = None;
     loop {
@@ -290,6 +322,9 @@ fn compile(path: &Path, pack: &mut Pack) -> Result<Material> {
             return Err(format!("unsupported key {key}").into());
         }
         let key = key[1..].to_ascii_uppercase();
+        if legacy && key == "ASUNLIT" && value.split('|').any(|s| s.starts_with("vertex=")) {
+            return Err("旧版不支持 _VertexLightStrength，请移除该字段或选用 latest".into());
+        }
         if key == "FALLBACKMATERIAL" {
             if fallback.is_some()
                 || !relative(Path::new(value))
@@ -329,6 +364,7 @@ fn compile(path: &Path, pack: &mut Pack) -> Result<Material> {
             ptr.as_ptr(),
             (ptr.len() / 2).try_into()?,
             passes.as_mut_ptr(),
+            i32::from(legacy),
         )
     };
     if !(1..=2).contains(&count) {
@@ -371,21 +407,29 @@ fn run() -> Result<()> {
         return packed::command(&args[0], &args[1]);
     }
     if args.len() == 1 && (args[0] == Path::new("--help") || args[0] == Path::new("-h")) {
-        println!(
-            "Gmod-lilToon author compiler (ABI {})",
-            PAIR_ABI
-        );
-        println!("liltoon-vcs <materials root> <relative material folder> <new output addon>");
-        println!("liltoon-vcs pack <settings.json> | decode <carrier-lines.vmt>");
-        println!("Input: Gmod-lilToon VMTs with $fallbackmaterial. Output: VMT pairs + shaders/fxc/*.vcs.");
-        println!(
-            "Merge the output into the model addon. Keep the original model, textures and proxies."
-        );
+        println!("Gmod-lilToon 模型编译器，默认使用 latest");
+        println!("liltoon-vcs [--shader-version 1.1.5|1.1.6|latest] <材质根目录> <相对目录> <新输出目录>");
+        println!("1.1.5  旧版逐顶点补光 ABI {}", Version::V115.abi());
+        println!("1.1.6  旧版双程序 ABI {LEGACY_PAIR_ABI}");
+        println!("latest 新版双程序 ABI {PAIR_ABI}");
+        println!("liltoon-vcs pack <配置.json> | decode <参数.vmt>");
+        println!("输入含 $fallbackmaterial 的源 VMT。把输出的 VMT 和 VCS 一起放入模型插件，保留原模型、贴图和代理。");
         return Ok(());
     }
+    let (version, args) = if args.first().is_some_and(|key| key == Path::new("--shader-version")) {
+        let version = match args.get(1).and_then(|s| s.to_str()) {
+            Some("1.1.5") => Version::V115,
+            Some("1.1.6") => Version::V116,
+            Some("latest") => Version::Latest,
+            _ => return Err("着色器版本请选择 1.1.5、1.1.6 或 latest".into()),
+        };
+        (version, &args[2..])
+    } else {
+        (Version::Latest, &args[..])
+    };
     if args.len() != 3 || !relative(&args[1]) {
         return Err(
-            "usage: liltoon-vcs <materials root> <relative material folder> <new output addon>"
+            "用法 liltoon-vcs [--shader-version 1.1.5|1.1.6|latest] <材质根目录> <相对目录> <新输出目录>"
                 .into(),
         );
     }
@@ -404,7 +448,7 @@ fn run() -> Result<()> {
     if files.is_empty() {
         return Err("no VMTs found".into());
     }
-    let mut pack = Pack::new();
+    let mut pack = Pack::new(version);
     let mut materials = Vec::new();
     let mut outputs = BTreeMap::new();
     let mut passes = 0;
@@ -433,11 +477,11 @@ fn run() -> Result<()> {
         materials.push((file.strip_prefix(&root)?.to_path_buf(), m));
     }
     let count = materials.len();
-    let pairs = pack.slots.len();
+    let programs = pack.slots.len() * pack.stride();
     let vcs = pack.encode()?;
     let name = format!(
         "glt_{}_{:016x}_ps30",
-        PAIR_ABI,
+        version.abi(),
         digest(&vcs)
     );
     for (file, mut m) in materials {
@@ -463,7 +507,7 @@ fn run() -> Result<()> {
         fs::write(dst, bytes)?;
     }
     println!(
-        "{count} VMTs, {passes} passes, {pairs} standard/pixel pairs + 1 basic, {} bytes: {name}.vcs",
+        "{count} 份材质，{passes} 个通道，{programs} 个专用程序和 1 个基础程序，{} 字节，{name}.vcs",
         vcs.len()
     );
     Ok(())

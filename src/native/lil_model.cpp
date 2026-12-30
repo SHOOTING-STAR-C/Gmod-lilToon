@@ -591,7 +591,7 @@ void render(IMaterialVar **params, IShaderShadow *pShaderShadow, IShaderDynamicA
             float exponent[3] = {-1, -1, -1};
             if (!pixelFill) {
                 uploadVertexLights(pShaderAPI, extraCount, strength, binding.legacy);
-                if (binding.legacy) {
+                if (binding.widenBands()) {
                     for (int lane = 1; lane <= 3; lane += 2)
                         if (pixels.rows[67][lane] > 0 && pixels.rows[67][lane] < 1)
                             pixels.rows[67][lane] = MIN(1.f, pixels.rows[67][lane] * 1.25f);

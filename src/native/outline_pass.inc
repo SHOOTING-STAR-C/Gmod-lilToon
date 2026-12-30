@@ -101,7 +101,7 @@ if (params[USEOUTLINE]->GetIntValue() && params[OUTLINEWIDTH]->GetFloatValue() >
         pShaderAPI->SetPixelShaderStateAmbientLightCube(0);
         LightState_t lights = {};
         pShaderAPI->GetDX9LightState(&lights);
-        const float strength = fields.vertexLightStrength();
+        const float strength = binding.legacy ? 0.f : fields.vertexLightStrength();
         uploadVertexLights(pShaderAPI, strength > 0 ? clamp(lights.m_nNumLights - 1, 0, 3) : 0, strength, false);
         uploadMainLight(pShaderAPI, lights, [&](int reg, float x, float y, float z, float w) {
             float row[4] = {x, y, z, w};
@@ -144,12 +144,11 @@ if (params[USEOUTLINE]->GetIntValue() && params[OUTLINEWIDTH]->GetFloatValue() >
             pixels.SetPixelShaderConstant(136, &data[0][0], 7);
         }
         const int program = pack.extended ? Compact::OutlineExtended : CharacterStyle::OutlinePS;
-        // Shared VCS slots 1..4 mirror tools.lib.builtin.OUTLINES. All rows are live.
+        // 公共描边槽 1–4 用于新版，5–8 用于旧版。
         const bool coverage = pass.detail(false, true);
         const int logical = Compact::surfaceIndex(program, coverage);
-        const int slot = 1 + int(pack.extended) + 2 * int(coverage);
         trace.stage("outline.submit");
-        pixels.submit(pShaderAPI, logical, {logical, slot});
+        pixels.submit(pShaderAPI, logical, binding.outline(logical, pack.extended, coverage));
     }
     trace.stage("outline.draw");
     Draw();

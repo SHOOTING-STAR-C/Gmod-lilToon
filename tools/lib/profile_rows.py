@@ -5,13 +5,14 @@ import subprocess
 from .paths import NATIVE
 
 
-def capture(compiler, env, out, sources):
-    s=(NATIVE/'lil_model.cpp').read_text()
+def capture(compiler, env, out, sources, *, legacy=False):
+    s=(NATIVE/'lil_model.cpp').read_text(encoding="utf8")
     pre=s.split('#include "shader_base.h"')[0].replace('#include "shaderlib/cshader.h"','').replace('#include "mathlib/vmatrix.h"','')
     pre=pre.replace('#include "addon.h"', '')
     s=s.split('SHADER_DRAW {')[1].split('#include "outline_pass.inc"')[0]
     s=s[:s.index('        SHADOW_STATE')]+'        {\n            PixelBlock pixels{}; if(style.selected())uploadStyle(&pixels, params, fields, style, cap, cap2);\n'+s[s.index('            if (layout) {\n                LayerConstants'):]
     s=s[:s.index('            pShaderAPI->SetPixelShaderStateAmbient')] + s[s.index('            int base = 96'):]
+    s=s.replace('pShaderShadow != nullptr','false')
     s=s.replace('Draw();','').replace('pShaderShadow','false').replace('profileBlock.','pShaderAPI->')
     s=s[s.index("    bool rawBC ="):]
     s=s.replace('#include "flashlight_pass.inc"', '')  # runtime-only projected lights
@@ -82,13 +83,18 @@ def capture(compiler, env, out, sources):
     }
     #include <fcntl.h>
     #include <io.h>
-    extern "C" int evaluate(const char *const *entries,int count,Pass *out) noexcept {
+    extern "C" int evaluate(const char *const *entries,int count,Pass *out,int legacy) noexcept {
      try {
      IMaterialVar variables[COUNT]; IMaterialVar *params[COUNT];
      for(int i=0;i<COUNT;i++)params[i]=variables+i;
     #define SHADER_PARAM(id,kind,val,help) params[id]->read(val,!strcmp(#kind,"SHADER_PARAM_TYPE_TEXTURE"));
     #include "parameters.inc"
     #undef SHADER_PARAM
+     if(legacy) {
+       params[LIGHTMINLIMIT]->read("0",false);
+       params[LIGHTMAXLIMIT]->read("32",false);
+       params[LOWLIGHTLIFT]->read("0.65",false);
+     }
      for(int i=0;i<5;i++)params[i]->read("0",false);
      for(int i=0;i<count;i++) {
      const char *line=entries[i*2], *value=entries[i*2+1];
@@ -107,7 +113,8 @@ def capture(compiler, env, out, sources):
     }
     #ifndef AUTHOR_LIBRARY
     #include <vector>
-    int main(){
+    int main(int argc, char **argv){
+     const int legacy=argc==2 && !strcmp(argv[1],"--legacy");
      _setmode(_fileno(stdout),_O_BINARY);
      char line[2048];
      while(fgets(line,sizeof(line),stdin)){
@@ -118,7 +125,7 @@ def capture(compiler, env, out, sources):
       }
       std::vector<const char *> ptr;
       for(auto &s:tokens)ptr.push_back(s.c_str());
-      Pass out[2];int count=evaluate(ptr.data(),int(ptr.size()/2),out);
+      Pass out[2];int count=evaluate(ptr.data(),int(ptr.size()/2),out,legacy);
       if(count<1)return 3;
       fwrite(out,sizeof(Pass),count,stdout);
       int sentinel=-1;fwrite(&sentinel,4,1,stdout);
@@ -126,7 +133,7 @@ def capture(compiler, env, out, sources):
     }
     #endif
     '''
-    (out/'profile.cpp').write_text(src)
+    (out/'profile.cpp').write_text(src, encoding="utf8")
     cl=compiler
     subprocess.run([cl,'/nologo','/std:c++17','/O2','/EHsc','/utf-8','/I'+str(NATIVE),'profile.cpp'],cwd=out,env=env,check=True)
     text = ""
@@ -137,7 +144,7 @@ def capture(compiler, env, out, sources):
                 raise ValueError(k)
             text += k.upper()+" "+v+"\n"
         text+="!\n"
-    result=subprocess.check_output([out/"profile.exe"],input=text.encode())
+    result=subprocess.check_output([out/"profile.exe", *(["--legacy"] if legacy else [])],input=text.encode())
     offset=0
     for _ in sources:
         passes=[]

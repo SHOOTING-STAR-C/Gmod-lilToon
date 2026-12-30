@@ -128,7 +128,7 @@ if (UsingFlashlight(params)) {
         uploadMainUV(pShaderAPI, &pixels, mainST, motion, animated, rawBC, pass, matrix, false, false);
         pShaderAPI->SetVertexShaderIndex(4 + 2 * (pShaderAPI->GetCurrentNumBones() > 0) +
                                          (vertexCompression == VERTEX_COMPRESSION_ON));
-        pixels.submitFlashlight(pShaderAPI);
+        pixels.submitFlashlight(pShaderAPI, binding.flashlightSlot());
     }
     trace.stage("flashlight.draw");
     Draw();

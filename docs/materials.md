@@ -2,6 +2,8 @@
 
 想按外观找参数，先看[按效果查材质](effects.md)。双面、透明、裁切、抖动和预绘的写法在[表面设置](surface.md)。
 
+下文的光照说明以新版为准。使用旧版 ABI 的材质继续使用对应的暗光补偿、描边和手电效果。重编旧材质前请先[选择原着色器版本](addon-vcs.md)。
+
 [项目首页](../README.md) · [完整参数表](parameters.md) · [渲染流程](architecture.md)
 
 ## 让新模型用上 Gmod-lilToon

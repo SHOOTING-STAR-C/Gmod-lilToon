@@ -17,11 +17,16 @@ class RegisterTests(unittest.TestCase):
 
     @unittest.skipUnless((BUILD / "flashlight_live.inc").is_file(), "Run build.py first")
     def test_flashlight_registers(self):
-        live = list(map(int, (BUILD / "flashlight_live.inc").read_text().split(",")))
-        self.assertEqual(live, [57, 58, 59, 60, 64, 72, *range(74, 80), 87, 112, 118, 125, 128, 129, 143, 144, 145])
         path = PAYLOAD / "garrysmod/shaders/fxc/lilsrc_flashlight_ps30.vcs"
-        code = unpack(path.read_bytes(), count=1, token=0xFFFF0300)[0]
-        self.assertEqual(inspect(code)[0], set(range(6)) | set(SLOTS[:len(live)]))
+        programs = unpack(path.read_bytes(), count=2, token=0xFFFF0300)
+        self.assertNotEqual(programs[0], programs[1])
+        for slot, folder in enumerate((BUILD, BUILD / "v1_1_6")):
+            live = list(map(int, (folder / "flashlight_live.inc").read_text().split(",")))
+            expected = [57, 58, 59, 60, 64, 72, *range(74, 80), 87, 112, 125, 128, 129, 143, 144, 145]
+            if slot == 0:
+                expected.insert(expected.index(125), 118)
+            self.assertEqual(live, expected)
+            self.assertEqual(inspect(programs[slot])[0], set(range(6)) | set(SLOTS[:len(live)]))
 
     def test_reject_overflow(self):
         with self.assertRaises(ValueError):
@@ -36,6 +41,10 @@ class RegisterTests(unittest.TestCase):
         self.assertLess(len(shared), 32)
         for slot, logical in enumerate((0, *OUTLINES)):
             self.assertEqual(shared[slot], specialize(logical, inspect(source[logical])))
+        old = unpack((BUILD / "v1_1_6/reference_ps30.vcs").read_bytes())
+        for slot, logical in enumerate(OUTLINES, 1):
+            self.assertEqual(shared[slot + 4], specialize(logical, inspect(old[logical])))
+            self.assertNotEqual(shared[slot], shared[slot + 4])
         header = (BUILD / "addon_live.inc").read_text()
         layouts = re.findall(r"^\{(\d+),\{([,\d]*)\}\},$", header, re.M)
         self.assertEqual(len(layouts), len(source))
