@@ -4,7 +4,7 @@
 
 ## 模型怎么接入
 
-用[作者工具](addon-vcs.md)编译增强 VMT，再把生成的 VCS、VMT、贴图和[原生回退材质](vmt-fallback.md)一起放进模型发布。玩家那边共用公共 DLL。
+把模型目录拖到 `Compile_Gmod_lilToon.cmd`，或双击它选择目录。已有绑定会保留原光照版本。没有绑定时按提示选版本。把 `lilToon_输出` 里的 `materials` 和 `shaders` 合并到发布用的模型插件，保留模型和贴图。详见[一键转换和 ABI 识别](addon-vcs.md)以及[原生回退材质](vmt-fallback.md)。
 
 ## 建议的阅读顺序
 

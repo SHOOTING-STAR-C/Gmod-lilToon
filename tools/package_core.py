@@ -125,6 +125,7 @@ def package_author(out):
     documents = author_documents()
     files = [
         ("liltoon-vcs.exe", tool),
+        ("Compile_Gmod_lilToon.cmd", ROOT / "tools/author/Compile_Gmod_lilToon.cmd"),
         ("packed.schema.json", schema),
     ]
     for name in ("LICENSE", "LICENSE-lilToon.txt", "LICENSE-Valve-SDK.txt"):

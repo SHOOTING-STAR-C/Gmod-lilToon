@@ -1,11 +1,12 @@
 //! Standalone author-side compiler. The build embeds only public SM3 templates.
 //! Keep the shared C++ row evaluator as the sole source of material semantics.
 mod packed;
+mod quick;
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
     env,
     ffi::{c_char, CString},
-    fs,
+    fs, ops::Range,
     path::{Component, Path, PathBuf},
     process, str,
 };
@@ -18,13 +19,20 @@ const LEGACY_LIBRARY: &[u8] = include_bytes!(env!("LIL_LEGACY_TEMPLATES"));
 const LEGACY_PIXEL_LIBRARY: &[u8] = include_bytes!(env!("LIL_LEGACY_PIXEL_TEMPLATES"));
 const LEGACY_PAIR_ABI: &str = env!("LIL_LEGACY_PAIR_ABI");
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Version {
     V115,
     V116,
     Latest,
 }
 impl Version {
+    fn label(self) -> &'static str {
+        match self {
+            Self::V115 => "1.1.5",
+            Self::V116 => "1.1.6",
+            Self::Latest => "latest",
+        }
+    }
     fn abi(self) -> &'static str {
         match self {
             Self::V115 => str::from_utf8(&LEGACY_LIBRARY[..12]).expect("旧版 ABI 格式错误"),
@@ -190,7 +198,7 @@ struct Lexer<'a> {
     pos: usize,
 }
 impl<'a> Lexer<'a> {
-    fn next(&mut self) -> Result<Option<(&'a str, std::ops::Range<usize>)>> {
+    fn next(&mut self) -> Result<Option<(&'a str, Range<usize>)>> {
         let bytes = self.src.as_bytes();
         while self.pos < bytes.len() {
             let start = self.pos;
@@ -211,7 +219,7 @@ impl<'a> Lexer<'a> {
                         self.pos += 1
                     }
                     if self.pos == bytes.len() {
-                        return Err("unterminated VMT string".into());
+                        return Err("VMT 字符串缺少结束引号".into());
                     }
                     let range = start + 1..self.pos;
                     self.pos += 1;
@@ -230,8 +238,36 @@ impl<'a> Lexer<'a> {
         }
         Ok(None)
     }
-    fn take(&mut self) -> Result<(&'a str, std::ops::Range<usize>)> {
-        self.next()?.ok_or_else(|| "unexpected end of VMT".into())
+    fn take(&mut self) -> Result<(&'a str, Range<usize>)> {
+        self.next()?.ok_or_else(|| "VMT 意外结束，请检查引号和花括号".into())
+    }
+    // 扫描版本与编译共用同一套解析规则，忽略注释和代理里的绑定示例。
+    fn parameter(&mut self) -> Result<Option<(&'a str, &'a str, Range<usize>)>> {
+        loop {
+            let key = self.take()?.0;
+            if key == "}" {
+                if self.next()?.is_some() {
+                    return Err("材质结束后还有多余内容".into());
+                }
+                return Ok(None);
+            }
+            let (value, span) = self.take()?;
+            if value == "{" && key.eq_ignore_ascii_case("Proxies") {
+                let mut depth = 1;
+                while depth != 0 {
+                    match self.take()?.0 {
+                        "{" => depth += 1,
+                        "}" => depth -= 1,
+                        _ => (),
+                    }
+                }
+                continue;
+            }
+            if !key.starts_with('$') || value == "{" || value == "}" {
+                return Err(format!("不支持的材质字段 {key}").into());
+            }
+            return Ok(Some((&key[1..], value, span)));
+        }
     }
 }
 fn relative(p: &Path) -> bool {
@@ -241,12 +277,12 @@ fn relative(p: &Path) -> bool {
 }
 struct Material {
     text: String,
-    range: std::ops::Range<usize>,
+    range: Range<usize>,
     prefix: String,
     fallback: PathBuf,
     passes: usize,
 }
-fn compile(path: &Path, pack: &mut Pack) -> Result<Material> {
+fn compile(path: &Path, pack: &mut Pack, auto: bool) -> Result<Material> {
     let mut text = fs::read_to_string(path)?;
     let settings = path.with_extension("packed.json");
     if settings.try_exists()? {
@@ -301,27 +337,8 @@ fn compile(path: &Path, pack: &mut Pack) -> Result<Material> {
     let mut lift = if legacy { 0.65f32 } else { 0.0f32 };
     let mut fields = Vec::new();
     let mut fallback = None;
-    loop {
-        let key = lexer.take()?.0;
-        if key == "}" {
-            break;
-        }
-        let (value, span) = lexer.take()?;
-        if value == "{" && key.eq_ignore_ascii_case("Proxies") {
-            let mut depth = 1;
-            while depth != 0 {
-                match lexer.take()?.0 {
-                    "{" => depth += 1,
-                    "}" => depth -= 1,
-                    _ => (),
-                }
-            }
-            continue;
-        }
-        if !key.starts_with('$') || value == "{" || value == "}" {
-            return Err(format!("unsupported key {key}").into());
-        }
-        let key = key[1..].to_ascii_uppercase();
+    while let Some((key, mut value, span)) = lexer.parameter()? {
+        let key = key.to_ascii_uppercase();
         if legacy && key == "ASUNLIT" && value.split('|').any(|s| s.starts_with("vertex=")) {
             return Err("旧版不支持 _VertexLightStrength，请移除该字段或选用 latest".into());
         }
@@ -330,13 +347,19 @@ fn compile(path: &Path, pack: &mut Pack) -> Result<Material> {
                 || !relative(Path::new(value))
                 || value.to_ascii_lowercase().ends_with(".vmt")
             {
-                return Err("invalid fallback path".into());
+                return Err("$fallbackmaterial 应为相对 materials 的路径，不带扩展名，只能写一次".into());
             }
             fallback = Some(PathBuf::from(format!("{value}.vmt")));
         }
         if key == "LOWLIGHTLIFT" {
-            if supplied_lift || value.contains('|') {
-                return Err("duplicate or already compiled lowlightlift".into());
+            if supplied_lift {
+                return Err("$lowlightlift 重复".into());
+            }
+            if value.contains('|') {
+                if !auto || quick::binding(value)? != pack.version.abi() {
+                    return Err("已有着色器绑定，请用一键转换保留原版本，或从源 VMT 编译".into());
+                }
+                value = value.split_once('|').unwrap().0;
             }
             lift = value.parse()?;
             if !lift.is_finite() {
@@ -348,10 +371,7 @@ fn compile(path: &Path, pack: &mut Pack) -> Result<Material> {
         fields.push(CString::new(key)?);
         fields.push(CString::new(value)?);
     }
-    if lexer.next()?.is_some() {
-        return Err("unexpected trailing VMT tokens".into());
-    }
-    let fallback = fallback.ok_or("missing $fallbackmaterial")?;
+    let fallback = fallback.ok_or("缺少 $fallbackmaterial，请指定对应的原生回退材质")?;
     let ptr: Vec<_> = fields.iter().map(|s| s.as_ptr()).collect();
     let mut passes = [Pass {
         program: 0,
@@ -385,17 +405,18 @@ fn compile(path: &Path, pack: &mut Pack) -> Result<Material> {
         passes: count as usize,
     })
 }
-fn collect(dir: &Path, files: &mut Vec<PathBuf>) -> Result<()> {
+fn collect(dir: &Path, files: &mut Vec<PathBuf>, inspect: bool) -> Result<()> {
     for entry in fs::read_dir(dir)? {
         let entry = entry?;
         let ty = entry.file_type()?;
         let p = entry.path();
         if ty.is_symlink() {
-            return Err("symlinks not supported".into());
+            return Err(format!("不支持符号链接，请直接选择材质目录，{}", p.display()).into());
         }
         if ty.is_dir() {
-            collect(&p, files)?
-        } else if p.extension().is_some_and(|e| e.eq_ignore_ascii_case("vmt")) {
+            collect(&p, files, inspect)?
+        } else if p.extension().is_some_and(|e| e.eq_ignore_ascii_case("vmt"))
+            || (inspect && quick::is_pack(&p)) {
             files.push(p)
         }
     }
@@ -403,12 +424,18 @@ fn collect(dir: &Path, files: &mut Vec<PathBuf>) -> Result<()> {
 }
 fn run() -> Result<()> {
     let args: Vec<_> = env::args_os().skip(1).map(PathBuf::from).collect();
+    if args.len() == 2 && (args[0] == Path::new("--quick") || args[0] == Path::new("--inspect")) {
+        return quick::run(&args[1], args[0] == Path::new("--inspect"));
+    }
     if args.len() == 2 && (args[0] == Path::new("pack") || args[0] == Path::new("decode")) {
         return packed::command(&args[0], &args[1]);
     }
     if args.len() == 1 && (args[0] == Path::new("--help") || args[0] == Path::new("-h")) {
         println!("Gmod-lilToon 模型编译器，默认使用 latest");
-        println!("liltoon-vcs [--shader-version 1.1.5|1.1.6|latest] <材质根目录> <相对目录> <新输出目录>");
+        println!("liltoon-vcs --quick <模型目录、materials、材质子目录或 VMT>");
+        println!("liltoon-vcs --inspect <目录、VMT 或 VCS>  只查看 ABI");
+        println!("liltoon-vcs [--shader-version 1.1.5|1.1.6|latest|auto] <材质根目录> <相对目录> <新输出目录>");
+        println!("auto 按已有绑定分组重编，无法确定版本时停止");
         println!("1.1.5  旧版逐顶点补光 ABI {}", Version::V115.abi());
         println!("1.1.6  旧版双程序 ABI {LEGACY_PAIR_ABI}");
         println!("latest 新版双程序 ABI {PAIR_ABI}");
@@ -418,18 +445,19 @@ fn run() -> Result<()> {
     }
     let (version, args) = if args.first().is_some_and(|key| key == Path::new("--shader-version")) {
         let version = match args.get(1).and_then(|s| s.to_str()) {
-            Some("1.1.5") => Version::V115,
-            Some("1.1.6") => Version::V116,
-            Some("latest") => Version::Latest,
-            _ => return Err("着色器版本请选择 1.1.5、1.1.6 或 latest".into()),
+            Some("1.1.5") => Some(Version::V115),
+            Some("1.1.6") => Some(Version::V116),
+            Some("latest") => Some(Version::Latest),
+            Some("auto") => None,
+            _ => return Err("着色器版本请选择 1.1.5、1.1.6、latest 或 auto".into()),
         };
         (version, &args[2..])
     } else {
-        (Version::Latest, &args[..])
+        (Some(Version::Latest), &args[..])
     };
     if args.len() != 3 || !relative(&args[1]) {
         return Err(
-            "用法 liltoon-vcs [--shader-version 1.1.5|1.1.6|latest] <材质根目录> <相对目录> <新输出目录>"
+            "请双击 Compile_Gmod_lilToon.cmd，或运行 liltoon-vcs --help 查看用法"
                 .into(),
         );
     }
@@ -443,26 +471,58 @@ fn run() -> Result<()> {
         return Err("input outside materials".into());
     }
     let mut files = Vec::new();
-    collect(&dir, &mut files)?;
+    collect(&dir, &mut files, false)?;
     files.sort();
     if files.is_empty() {
         return Err("no VMTs found".into());
     }
+    let groups = match version {
+        Some(v) => BTreeMap::from([(v, files)]),
+        None => quick::scan(files, false, false)?,
+    };
+    build(&root, groups, out, version.is_none())
+}
+
+fn build(root: &Path, groups: BTreeMap<Version, Vec<PathBuf>>, out: &Path, auto: bool) -> Result<()> {
+    let mut outputs = BTreeMap::new();
+    let mut shaders = Vec::new();
+    for (version, files) in groups {
+        shaders.push(build_group(root, files, version, auto, &mut outputs)?);
+    }
+    // 所有版本都通过材质与回退检查后才创建目录。
+    if let Some(parent) = out.parent() {
+        fs::create_dir_all(parent)?
+    }
+    fs::create_dir(out)?;
+    let shader = out.join("shaders/fxc");
+    fs::create_dir_all(&shader)?;
+    for (name, vcs) in shaders {
+        fs::write(shader.join(format!("{name}.vcs")), vcs)?;
+    }
+    for (path, bytes) in outputs {
+        let dst = out.join("materials").join(path);
+        fs::create_dir_all(dst.parent().unwrap())?;
+        fs::write(dst, bytes)?;
+    }
+    Ok(())
+}
+
+fn build_group(root: &Path, files: Vec<PathBuf>, version: Version, auto: bool,
+               outputs: &mut BTreeMap<PathBuf, Vec<u8>>) -> Result<(String, Vec<u8>)> {
     let mut pack = Pack::new(version);
     let mut materials = Vec::new();
-    let mut outputs = BTreeMap::new();
     let mut passes = 0;
     for file in files {
-        if !file.canonicalize()?.starts_with(&root) {
+        if !file.canonicalize()?.starts_with(root) {
             return Err("source outside materials".into());
         }
-        let m = compile(&file, &mut pack).map_err(|e| format!("{}: {e}", file.display()))?;
+        let m = compile(&file, &mut pack, auto).map_err(|e| format!("{}: {e}", file.display()))?;
         let native = root
             .join(&m.fallback)
             .canonicalize()
-            .map_err(|e| format!("{}: {e}", m.fallback.display()))?;
-        if !native.starts_with(&root) {
-            return Err("fallback outside materials".into());
+            .map_err(|e| format!("{} 引用的回退材质 {} 无法打开，{e}", file.display(), m.fallback.display()))?;
+        if !native.starts_with(root) {
+            return Err("回退材质位于 materials 目录之外".into());
         }
         let bytes = fs::read(native)?;
         if bytes.is_empty()
@@ -470,11 +530,11 @@ fn run() -> Result<()> {
                 .to_ascii_lowercase()
                 .contains("gmod-liltoon")
         {
-            return Err(format!("expected native material at {}", m.fallback.display()).into());
+            return Err(format!("{} 必须是可独立使用的原生回退材质", m.fallback.display()).into());
         }
         outputs.insert(m.fallback.clone(), bytes);
         passes += m.passes;
-        materials.push((file.strip_prefix(&root)?.to_path_buf(), m));
+        materials.push((file.strip_prefix(root)?.to_path_buf(), m));
     }
     let count = materials.len();
     let programs = pack.slots.len() * pack.stride();
@@ -494,23 +554,11 @@ fn run() -> Result<()> {
             return Err("fallback path conflict".into());
         }
     }
-    if let Some(parent) = out.parent() {
-        fs::create_dir_all(parent)?
-    }
-    fs::create_dir(out)?;
-    let shader = out.join("shaders/fxc");
-    fs::create_dir_all(&shader)?;
-    fs::write(shader.join(format!("{name}.vcs")), &vcs)?;
-    for (path, bytes) in outputs {
-        let dst = out.join("materials").join(path);
-        fs::create_dir_all(dst.parent().unwrap())?;
-        fs::write(dst, bytes)?;
-    }
     println!(
-        "{count} 份材质，{passes} 个通道，{programs} 个专用程序和 1 个基础程序，{} 字节，{name}.vcs",
-        vcs.len()
+        "{} 版，{count} 份材质，{passes} 个通道，{programs} 个专用程序和 1 个基础程序，{} 字节，{name}.vcs",
+        version.label(), vcs.len()
     );
-    Ok(())
+    Ok((name, vcs))
 }
 fn main() {
     if let Err(e) = run() {

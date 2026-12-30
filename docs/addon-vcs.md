@@ -2,6 +2,29 @@
 
 有了 Gmod-lilToon 的源 VMT，就可以用配套的 `liltoon-vcs.exe` 给自己的模型生成像素着色器包。作者不需要装 Unity、Python、Rust、Visual Studio 或 Source SDK。玩家那边只需要装一次支持这个接口的核心。旧版核心（1.0.6 及更早）还不认识这个扩展，更新前留好原版工程和管理包备份。
 
+## 一键转换
+
+1. 完整解压作者包。把含有 `materials` 的模型目录拖到 `Compile_Gmod_lilToon.cmd` 上，或者双击脚本选择目录。也可以只拖入 `materials`、其中的一个子目录或一份增强 VMT。
+2. 工具自动跳过普通材质，按原 ABI 分组重编已绑定的增强材质。未绑定的源材质会单独询问版本，输入 `1` 选新版、`2` 选 1.1.6、`3` 选 1.1.5，或输入 `Q` 取消。只有源材质时按回车默认新版，已有一种绑定时默认沿用它。混有多个版本时需要明确选择未绑定材质的版本。
+3. 在与 `materials` 同级的 `lilToon_输出` 文件夹里找到生成的 `materials` 和 `shaders`，将这两个目录合并到发布用的模型插件。再次转换会依次生成 `lilToon_输出_2`、`lilToon_输出_3`，不会覆盖源文件和之前的结果。
+
+输入应是已经编写好的 `Gmod-lilToon` 材质，并提供 `$fallbackmaterial` 指向的原生 VMT。工具会复制引用的回退材质。普通 Source 材质不会自动改成卡通材质。自定义着色器应保留原包，一键重编只使用内置模板，不能从 VCS 还原自定义程序。
+
+## 查看已有版本
+
+将单个模型 VCS 拖到脚本上，只显示 ABI 并核对内容摘要。想只读查看整个模型或一份 VMT，可以运行下面的命令。
+
+```powershell
+.\liltoon-vcs.exe --inspect .\my_addon
+.\liltoon-vcs.exe --inspect .\my_addon\materials\models\example\coat.vmt
+```
+
+批处理可使用 `--shader-version auto`，它只重编已有受支持绑定的材质，遇到未绑定或未知版本时会停止。每种 ABI 分别生成一份 VCS。目录里遗留的 VCS 不参与推断。
+
+```powershell
+.\liltoon-vcs.exe --shader-version auto .\my_addon\materials models\example .\out\example
+```
+
 ## 选择着色器版本
 
 玩家只需一份新版核心。核心读取每份增强 VMT 绑定的 VCS 文件名中的 ABI，分别选择主表面、透明预绘、描边和手电程序。不同版本可以同场显示。已发布的受支持旧包保留原 VMT 和 VCS 即可。模型名称、MDL 日期和插件发布时间都不参与判断。
@@ -14,7 +37,7 @@
 
 旧版纯逐像素测试包 `d1c7eec7928f` 仍可加载。对于未列出的历史 ABI，请保留源工程并先核对核心兼容性。不要改名伪装成其他版本。
 
-重编时从源 VMT 读取参数。源文件通常没有版本绑定，维护旧工程应在构建脚本里固定版本。两个旧版的亮度上下限默认是 0 和 32，暗光补偿默认是 0.65。新版默认上下限是 0.05 和 1，忽略旧补偿值，附加灯强度默认是 0。仅新版支持在 `.packed.json` 设置 `"_VertexLightStrength": 1` 开启补光。
+重编时从 VMT 读取参数。源文件通常没有版本绑定，维护旧工程应在构建脚本里固定版本。两个旧版的亮度上下限默认是 0 和 32，暗光补偿默认是 0.65。新版默认上下限是 0.05 和 1，忽略旧补偿值，附加灯强度默认是 0。仅新版支持在 `.packed.json` 设置 `"_VertexLightStrength": 1` 开启补光。
 
 ## 准备输入
 

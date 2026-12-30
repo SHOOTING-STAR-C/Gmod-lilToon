@@ -116,7 +116,7 @@ class ManagerTests(unittest.TestCase):
         with zipfile.ZipFile(DIST / "Gmod-lilToon-author.zip") as z:
             names = set(z.namelist())
             self.assertIsNone(z.testzip())
-            for name in ("liltoon-vcs.exe", "packed.schema.json", "材质开发文档/README.md"):
+            for name in ("liltoon-vcs.exe", "Compile_Gmod_lilToon.cmd", "packed.schema.json", "材质开发文档/README.md"):
                 self.assertIn(name, names)
             self.assertIn("材质开发文档/docs/addon-vcs.md", names)
             self.assertTrue(any(name.startswith("材质开发文档/src/materials/") for name in names))

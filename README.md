@@ -69,7 +69,7 @@ Gmod-lilToon 是给 Garry's Mod 用的原生模型着色器，把 lilToon 的二
 
 ## 写第一个材质
 
-模型作者需使用作者版 `Gmod-lilToon-author.zip`（见上文），其中包含 `liltoon-vcs.exe`、`packed.schema.json` 和 `材质开发文档/`。玩家端只安装公共核心，模型作者使用工具将材质编译为该模型专用的 VCS 包。完整步骤见[模型作者自己编译 VCS](docs/addon-vcs.md)，先看[准备输入](docs/addon-vcs.md#准备输入)。
+完整解压作者版 `Gmod-lilToon-author.zip`，把模型目录拖到 `Compile_Gmod_lilToon.cmd` 上，或双击它选择目录。已有绑定按原 ABI 编译，未绑定的源材质按提示选择版本。生成的 `lilToon_输出` 与 `materials` 同级。单独拖入 VCS 可查看版本和核对摘要。详见[一键转换](docs/addon-vcs.md#一键转换)和[准备输入](docs/addon-vcs.md#准备输入)。
 
 以名为 `my_model/coat` 的材质为例，在工作区准备两份 VMT 和贴图：
 
