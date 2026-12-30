@@ -24,6 +24,7 @@ PHASES = {
 }
 PHASE = {g: p for p, names in PHASES.items() for g in names.split("|")}
 SPECIAL = {
+    "_VertexLightStrength": ("$asunlit", "v2 vertex，补光强度默认 0"),
     "_OutlineWidthMask": ("$outlinewidthmask", "基础槽 9，顶点 UV0 采样线性红通道，优先于烘焙宽度"),
     "_OutlineTex_ScrollRotate": ("$outlinezbias", "v1 motion，独立 UV0 动画"),
     "_OutlineTexHSVG": ("$outlinezbias", "v1 hsvg，纹理调色后乘描边色"),
@@ -70,7 +71,7 @@ NOTES = {
     "_PreCutoff": "仅特定透明预绘组合，负值关闭",
     "_ShadowColor": "当前仅 RGB，核对原始 alpha 语义",
     "_GlitterVRParallaxStrength": "当前为视线插值，需验证双眼相机",
-    "_LightMinLimit": "另有 Source 暗光提升，需独立验证",
+    "_LightMinLimit": "合并主光、环境光和补光后逐通道限幅",
     "_LightMaxLimit": "核对附加光与上限处理顺序",
     "_ReflectionCubeTex": "核对 HDR、mip、回退与覆盖语义",
 }

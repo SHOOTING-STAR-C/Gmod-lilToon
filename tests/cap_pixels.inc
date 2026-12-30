@@ -15,6 +15,18 @@
     texture(5, 0xffffffff, 0xffffffff);
     p[144] = {0, 0, 1, 1};
     expect("front cap", 0xffff0000);
+    p[73] = {0, 0, .65f, 0};
+    p[87] = {};
+    p[112].x = .05f;
+    expect("关闭受光的材质球在暗处保留颜色", 0xffff0000);
+    p[68].z = 1;
+    expect("材质球遵循光照下限", 0xff0d0000);
+    p[68].z = .5f;
+    expect("材质球混合部分受光", 0xff860000);
+    p[68].z = 0;
+    p[73] = original[73];
+    p[87] = original[87];
+    p[112] = original[112];
     p[147].z = .5f;
     expect("independent first MatCap mask", 0xffffffff);
     p[147].z = 0;

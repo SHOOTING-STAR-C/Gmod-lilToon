@@ -3,7 +3,7 @@
 float4 uvS : register(c48);
 float4 uvT : register(c49);
 #if PIXEL_FILL
-// Interpolate only affine quantities. Distance, cone and N.L belong in the PS.
+// Interpolate only affine quantities. Distance and cone belong in the PS.
 struct LocalLight { float4 source, colorBias, axis; };
 uniform LocalLight extra[3] : register(c217);
 float4 lightVector(LocalLight light,float3 world) {
@@ -136,20 +136,21 @@ Output main(Input i) {
 #endif
 #endif
 #else
-#if !OUTLINE
     [loop] for(int j=0;j<(int)extraCount.x;j++) {
         LocalLight light=extra[j];
         float3 delta=light.source.xyz-o.world*light.source.w;
         float d=length(delta);
         float3 dir=delta/max(d,1e-5);
-        float strength=saturate(dot(o.normal,dir))/max(dot(light.falloff.xyz,float3(1,d,d*d)),0.001);
+        float strength=rcp(max(dot(light.falloff.xyz,float3(1,d,d*d)),0.001));
+        if(extraCount.y>0) strength*=saturate(dot(o.normal,dir));
         if(light.falloff.w>0 && d>light.falloff.w) strength=0;
         if(light.cone.z>0) strength*=pow(saturate((-dot(dir,light.axis.xyz)-light.axis.w)*light.cone.x),light.cone.y);
         o.fill+=strength*light.color.rgb;
     }
-#endif
 #if GEOMETRY_FX
+#if !OUTLINE
     if(particle.z>0) o.fill=particle;
+#endif
     o.geometryClip=o.pos; o.screenRight=cameraRight.xyz; o.screenUp=cameraUp.xyz;
 #endif
 #endif

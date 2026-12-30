@@ -45,9 +45,16 @@ class PackedTests(unittest.TestCase):
         )
         self.assertEqual(unpack({"$outlinezbias": "0|v1|light=10,-8,1"})["_OutlineLitApplyTex"], 1)
 
+    def test_lighting(self):
+        fields = GROUPS["$asunlit"].fields
+        for key, expected in (("minimum", 0.05), ("maximum", 1), ("vertex", 0), ("lift", 0)):
+            self.assertEqual(fields[key][2][0], expected)
+        self.assertEqual(pack({"_VertexLightStrength": 0.75}), {"$asunlit": "0|v2|vertex=0.75"})
+
     def test_invalid(self):
         for obj in (
             {"_AsUnlit": "1"},
+            {"_VertexLightStrength": 1.1},
             {"ShadowTint": [1, 1]},
             {"KeyLightTint": [-1, 1, 1]},
             {"_LightMaxLimit": 0.1, "_LightMinLimit": 0.4},

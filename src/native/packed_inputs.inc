@@ -16,6 +16,7 @@ struct SurfaceFields {
         : light(extension<Packed::Lighting>(v[ASUNLIT], warn, "$asunlit")),
           shade(extension<Packed::Shadow>(v[SHADOWSTRENGTH], warn, "$shadowstrength")),
           fiber(extension<Packed::Fiber>(v[ANISOTROPYSCALE], warn, "$anisotropyscale")) {}
+    float vertexLightStrength() const { return light && light->valid ? light->vertex[0] : 0.f; }
     float secondPower(float fallback) const { return fiber ? fiber->power2.get(fallback) : fallback; }
     void applyFiber(float (&data)[10][4]) const {
         if (!fiber)

@@ -101,21 +101,19 @@ if (params[USEOUTLINE]->GetIntValue() && params[OUTLINEWIDTH]->GetFloatValue() >
         pShaderAPI->SetPixelShaderStateAmbientLightCube(0);
         LightState_t lights = {};
         pShaderAPI->GetDX9LightState(&lights);
-        float sun[4] = {0, 0, 1, 0}, color[4] = {};
-        if (lights.m_nNumLights) {
-            const LightDesc_t &l = pShaderAPI->GetLight(0);
-            bool local = l.m_Type != MATERIAL_LIGHT_DIRECTIONAL;
-            Vector dir = local ? l.m_Position : -l.m_Direction;
-            for (int j = 0; j < 3; ++j) {
-                sun[j] = dir[j];
-                color[j] = l.m_Color[j];
-            }
-            sun[3] = local;
-        }
-        float limits[4] = {f(LIGHTMINLIMIT), f(LIGHTMAXLIMIT), 0, 0};
-        pixels.SetPixelShaderConstant(86, sun);
-        fields.adjust(87, color);
-        pixels.SetPixelShaderConstant(87, color);
+        const float strength = fields.vertexLightStrength();
+        uploadVertexLights(pShaderAPI, strength > 0 ? clamp(lights.m_nNumLights - 1, 0, 3) : 0, strength, false);
+        uploadMainLight(pShaderAPI, lights, [&](int reg, float x, float y, float z, float w) {
+            float row[4] = {x, y, z, w};
+            fields.adjust(reg, row);
+            pixels.SetPixelShaderConstant(reg, row);
+        });
+        // 复用描边的空分量，避免超出 22 行动态常量。
+        pixels.rows[87][3] = pixels.rows[90][0];
+        pixels.rows[134][3] = pixels.rows[90][1];
+        float probe[4] = {f(MONOCHROMELIGHTING), f(ASUNLIT)};
+        fields.adjust(73, probe);
+        float limits[4] = {f(LIGHTMINLIMIT), f(LIGHTMAXLIMIT), probe[0], probe[1]};
         fields.adjust(112, limits);
         pixels.SetPixelShaderConstant(112, limits);
         pShaderAPI->SetVertexShaderIndex(CharacterStyle::OutlineVS + 4 * sampleWidth +

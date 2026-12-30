@@ -23,7 +23,7 @@ struct Shader {
 #include "../src/native/packed_inputs.inc"
 };
 inline void check() {
-    IMaterialVar plain{}, sun{"0.1|v2|minimum=0.4|lift=0.2|tint=1,0.5,1"},
+    IMaterialVar plain{}, sun{"0.1|v2|minimum=0.4|vertex=0.75|lift=0.2|tint=1,0.5,1"},
         shadow{"0.8|v2|border=0.6|blur3=0.2|tint=0.5,1,1"}, fiber{"-0.7|v2|shift2=0.2|power2=0.3|across=0.6"};
     IMaterialVar *params[] = {&sun, &shadow, &fiber};
     Shader::SurfaceFields fields(params, true);
@@ -35,7 +35,7 @@ inline void check() {
     if (v[1] != 1)
         std::exit(42);
     fields.adjust(73, v);
-    if (v[0] != .4f || v[1] != .1f || v[2] != .2f)
+    if (v[0] != .4f || v[1] != .1f || v[2] != .2f || fields.vertexLightStrength() != .75f)
         std::exit(43);
     fields.adjust(67, v);
     fields.tint(65, v);

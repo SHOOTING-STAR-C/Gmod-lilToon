@@ -2,6 +2,8 @@
 // Use the same UV, tone, opacity and tangent-space normal logic as the surface.
 #define SURFACE_P1 1
 #define BUMP 1
+#define PROJECTED_LIGHT 1
+#include "lighting.hlsl"
 sampler2D albedoMap : register(s0);
 sampler2D normalMap : register(s1);
 sampler2D shadeMask : register(s2);
@@ -17,28 +19,15 @@ row_major float4x4 worldToLight : register(c80);
 float4 origin : register(c84); // w = 0 no shadows, 1 hardware PCF, 2 raw depth
 float4 falloff : register(c85);
 float4 light : register(c87); // w = shadow attenuation
+float4 projectionAA : register(c118);
 float4 limits : register(c112); // normal influence, light ceiling, first shadow border and blur
 
-// Keep the projector footprint continuous, but let the material control the
-// light/shade break. Use the mesh normal for the silhouette to avoid sparkling.
-float3 projectedDiffuse(float3 meshN, float3 mappedN, float3 L, float2 uv) {
-    float nl=dot(meshN,L);
-    float halfNL=0.5+0.5*lerp(nl,dot(mappedN,L),saturate(limits.x));
-    float width=max(0.045,0.5*limits.w)+0.5*fwidth(halfNL);
-    float lit=smoothstep(limits.z-width,limits.z+width,halfNL);
+// 投射灯按附加通道处理，不叠加主光的最低亮度。
+float3 projectedDiffuse(float3 meshN,float3 mappedN,float3 L,float2 uv) {
+    float halfNL=0.5+0.5*lerp(dot(meshN,L),dot(mappedN,L),saturate(limits.x));
+    float lit=toonBand(halfNL,limits.z,limits.w,0,projectionAA.x);
     float strength=tex2D(shadeMask,uv).r*(1-lit);
-    float3 tint=lerp(1,detail.rgb,strength);
-    float wrap=smoothstep(-0.22,0.28,nl);
-    return tint*wrap*lerp(0.84,1.0,saturate(nl));
-}
-
-// Compress strong light before multiplying by albedo. Scale RGB together so
-// saturated lamps retain their hue. Very dim light and the unlit pass stay intact.
-float3 softLight(float3 rgb) {
-    float peak=max(rgb.r,max(rgb.g,rgb.b));
-    float excess=max(0,peak-0.24);
-    float compressed=peak-excess*(excess/(excess+0.55));
-    return rgb*(min(compressed,limits.y)/max(peak,1e-6));
+    return lerp(1,detail.rgb,strength);
 }
 
 struct Surface {
@@ -81,7 +70,7 @@ float4 main(Surface i, float face : VFACE, float2 pixel : VPOS) : COLOR0 {
         radiance*=lerp(visible,1,saturate(light.a)*(1-attenuation));
     }
     radiance*=attenuation*fade;
-    radiance=lerp(radiance,dot(radiance,1.0/3),saturate(controls.z));
+    radiance=correctLight(min(radiance,limits.y),controls.zw,0);
     float3 diffuse=projectedDiffuse(meshN,n,delta*invDist,uv);
-    return float4(base.rgb*softLight(radiance)*diffuse*(1-saturate(controls.w)),base.a);
+    return float4(base.rgb*radiance*diffuse,base.a);
 }

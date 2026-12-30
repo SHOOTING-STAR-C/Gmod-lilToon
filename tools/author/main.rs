@@ -266,7 +266,7 @@ fn compile(path: &Path, pack: &mut Pack) -> Result<Material> {
     let insert = lexer.pos;
     let mut range = insert..insert;
     let mut supplied_lift = false;
-    let mut lift = 0.65f32;
+    let mut lift = 0.0f32;
     let mut fields = Vec::new();
     let mut fallback = None;
     loop {

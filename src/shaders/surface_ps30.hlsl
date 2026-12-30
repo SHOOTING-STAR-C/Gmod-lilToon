@@ -17,12 +17,8 @@ float4 eye : register(c69);
 float4 cameraRight : register(c70);
 float4 cameraUp : register(c71);
 float4 controls : register(c72); // bump scale, shadow strength, cancel camera roll, shadow mask
-float4 probe : register(c73); // monochrome, unlit, Source shadow lift, split HDR range
-float4 ambientCube[6] : register(c80);
-float4 lightPos : register(c86); // w=0 directional, w=1 local
-float4 lightColor : register(c87);
-float4 attenuation : register(c88); // constant, linear, quadratic, range
-float4 spot : register(c89); // direction and outer cone cosine
+float4 probe : register(c73); // monochrome, unlit, reserved, split HDR range
+#include "lighting.hlsl"
 float4 cone : register(c90); // inverse cone width, exponent, enabled
 float4 capTint : register(c91);
 float4 cap2Tint : register(c92);
@@ -89,14 +85,8 @@ struct Surface {
     float4 mainCoords : TEXCOORD5;
 #endif
 };
-float3 unit(float3 v) { return v * rsqrt(max(dot(v,v), 1e-8)); }
-float band(float light, float border, float blur, float extra) {
-    float lo = saturate(border - 0.5 * blur - extra);
-    float width = saturate(border + 0.5 * blur) - lo;
-    return saturate((light - lo) / clamp(width + fwidth(light)*detail.x, 0.0001, 1));
-}
-float band(float light, float border, float blur) {
-    return band(light,border,blur,0);
+float band(float light,float border,float blur,float extra=0) {
+    return toonBand(light,border,blur,extra,detail.x);
 }
 float3 blendLayer(float3 dst, float3 src, float3 weight, float mode) {
     float3 target = src;
@@ -227,40 +217,8 @@ float4 main(Surface i, float face : VFACE) : COLOR0 {
 #endif
     if(face<0 && surfaceLimits.z>0.5) { n=-n; orig=-orig; }
     float3 view=unit(eye.xyz-i.pos);
-    float3 delta = lightPos.xyz - i.pos * lightPos.w;
-    float distance = length(delta);
-    float3 L = unit(delta);
-    float power = rcp(max(dot(attenuation.xyz,float3(1,distance,distance*distance)),0.001));
-    if (attenuation.w > 0 && distance > attenuation.w) power = 0;
-    if (cone.z > 0) power *= pow(saturate((-dot(L,spot.xyz)-spot.w)*cone.x),cone.y);
-    // Fit the constant and linear SH terms from Source's six axial samples.
-    // Evaluate opposite lobes along the combined probe/key direction, not the
-    // bump normal. Normal variation belongs to the toon bands below.
-    float3 mean=(ambientCube[0].rgb+ambientCube[1].rgb+ambientCube[2].rgb+
-                 ambientCube[3].rgb+ambientCube[4].rgb+ambientCube[5].rgb)/6;
-    float3 dx=ambientCube[0].rgb-ambientCube[1].rgb;
-    float3 dy=ambientCube[2].rgb-ambientCube[3].rgb;
-    float3 dz=ambientCube[4].rgb-ambientCube[5].rgb;
-    float3 axis=float3(dot(dx,1.0/6),dot(dy,1.0/6),dot(dz,1.0/6));
-    float3 key=lightColor.rgb*power;
-    float3 combined=axis+L*dot(key,float3(.2126,.7152,.0722));
-    float3 shDir=unit(combined);
-    L=unit(combined+float3(.001,-.001,.002));
-    float3 lobe=(dx*shDir.x+dy*shDir.y+dz*shDir.z)/3;
-    float3 ambient=saturate(mean-lobe);
-    float3 incident=max(0,mean+lobe)+key;
-    float3 lighting=clamp(incident,surfaceLimits.x,surfaceLimits.y);
-    // Use scene light before the material floor. Include the extra vertex
-    // lights so a nearby dynamic light can still reveal the surface.
-    float3 scene=incident+i.fillLight;
-    float scenePeak=max(scene.r,max(scene.g,scene.b));
-    float visibilityInDark=lerp(smoothstep(0.0,0.05,scenePeak),1.0,saturate(probe.y));
-    // Ease dark maps toward a display-referred response. Identical gain for
-    // all channels preserves warm/cool lights. Respect both material limits.
-    float peak=max(lighting.r,max(lighting.g,lighting.b));
-    lighting=min(surfaceLimits.y,lighting*lerp(1,rsqrt(max(peak,.04)),saturate(probe.z)*saturate(1-peak)));
-    lighting=lerp(lighting,dot(lighting,1.0/3),saturate(probe.x));
-    lighting=lerp(lighting,1,saturate(probe.y));
+    float3 L,ambient;
+    float3 lighting=mainLighting(i.pos,i.fillLight,surfaceLimits.xy,probe.xy,cone.xy,L,ambient);
 #if STYLE
     float shadowMix;
     float3 color=shadedSurface(base,orig,n,L,face,i.uv,lighting,ambient,shadowMix);
@@ -271,16 +229,16 @@ float4 main(Surface i, float face : VFACE) : COLOR0 {
     float3 shade = lerp(shade1.rgb,shade2.rgb,(1-second)*shade2.a);
     if(shade3.a>0) shade=lerp(shade,shade3.rgb,(1-band(halfLambert,shadowExtras.x,shadowExtras.y))*shade3.a);
     float3 direct=base.rgb*lighting;
-    float3 indirect=min(base.rgb*shade*lerp(1,base.rgb,miscControls.w)*lighting,direct);
-    indirect=lerp(indirect,base.rgb,saturate(ambient*shadowExtras.w));
+    float3 indirect=base.rgb*shade*lerp(1,base.rgb,miscControls.w)*lighting;
+    indirect=min(lerp(indirect,base.rgb,saturate(ambient*shadowExtras.w)),direct);
     float border=band(halfLambert,bands.x,bands.y,miscControls.z);
     indirect=lerp(indirect,direct,border*shadowEdge.rgb);
     float shadowMix=1-(1-first)*controls.y*shadowExtras.z;
     float3 color=lerp(indirect,direct,shadowMix);
 #endif
-    color=min(color+base.rgb*i.fillLight,base.rgb*surfaceLimits.y);
-    lighting=min(lighting+i.fillLight,surfaceLimits.y);
-    shadowMix=saturate(shadowMix+dot(i.fillLight,float3(0.2126,0.7152,0.0722)));
+    color=min(color,base.rgb*surfaceLimits.y);
+    lighting=min(lighting,surfaceLimits.y);
+    shadowMix=saturate(shadowMix);
 #if LAYER_LAYOUT
     color=blendLayer(color,unlit2.rgb,unlit2.a,params2.x);
     color=blendLayer(color,unlit3.rgb,unlit3.a,params3.x);
@@ -427,9 +385,6 @@ float4 main(Surface i, float face : VFACE) : COLOR0 {
     color+=flakes(unityUV,lerp(orig,n,sparkNoise.z),view,L)*sparkle.rgb*sparkle.a*lerp(1,layerAlpha,opacityWeights.w)
            *lerp(1,base.rgb,sparkMix.x)*lerp(1,shadowMix,sparkMix.y)*lerp(1,lighting,sparkMix.z);
 #endif
-    // Fade the composed surface once, including HDR accents and unlit
-    // MatCaps. Keep emission independent and preserve the linear opt-out.
-    color*=probe.z>0 ? visibilityInDark : 1.0;
 #if LAYER_LAYOUT
     float4 e1=emitTint*sampleLayer(emit1Map,emitCoord(rawUV,emitST,emitMotion),layerOn.z);
     float4 e2=emit2Tint*sampleLayer(emit2Map,emitCoord(rawUV,emit2ST,emit2Motion),layerOn.w);

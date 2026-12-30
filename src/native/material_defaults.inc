@@ -28,13 +28,17 @@ static const DefaultValue defaults[] = {
 #include "parameters.inc"
 };
 #pragma pop_macro("SHADER_PARAM")
+const bool legacyLighting = params[LOWLIGHTLIFT] && Addon::read(params[LOWLIGHTLIFT]).legacy;
 for (const auto &item : defaults) {
     IMaterialVar *var = params[item.id];
     if (item.kind == SHADER_PARAM_TYPE_TEXTURE || var->IsDefined())
         continue;
     switch (item.kind) {
     case SHADER_PARAM_TYPE_FLOAT:
-        var->SetFloatValue(item.data[0]);
+        if (legacyLighting && (item.id == LIGHTMINLIMIT || item.id == LIGHTMAXLIMIT))
+            var->SetFloatValue(item.id == LIGHTMINLIMIT ? 0.f : 32.f);
+        else
+            var->SetFloatValue(item.data[0]);
         break;
     case SHADER_PARAM_TYPE_INTEGER:
         var->SetIntValue(int(item.data[0]));

@@ -86,13 +86,13 @@ P1,Base,_EnvRimBorder,无直接映射,,,,检查是否可推导，否则需扩展
 P1,Base,_FlipNormal,同名待验,$flipnormal,FLOAT,0,核对启用条件、默认值及实际运算,Int,0,lts.shader:23,51,本行 → 除 lts_fakeshadow 外
 P1,Base,_Invisible,无直接映射,,,,检查是否可推导，否则需扩展、烘焙或报告不支持,Int,0,lts.shader:19,52,本行 → 全部
 P1,Base,_LightDirectionOverride,无直接映射,,,,检查是否可推导，否则需扩展、烘焙或报告不支持,Vector,"(0.001,0.002,0.001,0)",lts.shader:34,51,本行 → 除 lts_fakeshadow 外
-P1,Base,_LightMaxLimit,同名待验,$lightmaxlimit,FLOAT,32,核对附加光与上限处理顺序,"Range(0,10)",1,lts.shader:29,51,本行 → 除 lts_fakeshadow 外
-P1,Base,_LightMinLimit,同名待验,$lightminlimit,FLOAT,0,另有 Source 暗光提升，需独立验证,"Range(0,1)",0.05,lts.shader:28,51,本行 → 除 lts_fakeshadow 外
+P1,Base,_LightMaxLimit,同名待验,$lightmaxlimit,FLOAT,1,核对附加光与上限处理顺序,"Range(0,10)",1,lts.shader:29,51,本行 → 除 lts_fakeshadow 外
+P1,Base,_LightMinLimit,同名待验,$lightminlimit,FLOAT,0.05,合并主光、环境光和补光后逐通道限幅,"Range(0,1)",0.05,lts.shader:28,51,本行 → 除 lts_fakeshadow 外
 P1,Base,_MonochromeLighting,同名待验,$monochromelighting,FLOAT,0,核对启用条件、默认值及实际运算,"Range(0,1)",0,lts.shader:31,51,本行 → 除 lts_fakeshadow 外
 P1,Base,_ShiftBackfaceUV,部分映射,$flipnormal,,,v2 shift，适用范围见 docs/surface.md,Int,0,lts.shader:24,51,本行 → 除 lts_fakeshadow 外
 P1,Base,_SubpassCutoff,无直接映射,,,,检查是否可推导，否则需扩展、烘焙或报告不支持,"Range(0,1)",0.5,lts.shader:22,51,本行 → 除 lts_fakeshadow 外
 P1,Base,_UseDither,部分映射,$flipnormal,,,v2 dither，适用范围见 docs/surface.md,Int,0,lts.shader:36,39,本行 → 除 lts_fakeshadow ltsl ltsl_cutout ltsl_cutout_o ltsl_o ltsl_onetrans ltsl_onetrans_o ltsl_overlay ltsl_overlay_one ltsl_trans ltsl_trans_o ltsl_twotrans ltsl_twotrans_o 外
-P1,Base,_VertexLightStrength,无直接映射,,,,检查是否可推导，否则需扩展、烘焙或报告不支持,"Range(0,1)",0,lts.shader:27,51,本行 → 除 lts_fakeshadow 外
+P1,Base,_VertexLightStrength,部分映射,$asunlit,,,v2 vertex，补光强度默认 0,"Range(0,1)",0,lts.shader:27,51,本行 → 除 lts_fakeshadow 外
 P1,Base,_lilDirectionalLightStrength,无直接映射,,,,检查是否可推导，否则需扩展、烘焙或报告不支持,"Range(0,1)",1,lts.shader:33,51,本行 → 除 lts_fakeshadow 外
 P1,For Multi,_AsOverlay,状态待查,,,,核对固定状态、可调范围或新增绘制路径,Int,0,lts.shader:563,39,本行 → 除 lts_fakeshadow ltsl ltsl_cutout ltsl_cutout_o ltsl_o ltsl_onetrans ltsl_onetrans_o ltsl_overlay ltsl_overlay_one ltsl_trans ltsl_trans_o ltsl_twotrans ltsl_twotrans_o 外
 P1,For Multi,_TransparentMode,状态待查,,,,核对固定状态、可调范围或新增绘制路径,Int,0,lts.shader:561,39,本行 → 除 lts_fakeshadow ltsl ltsl_cutout ltsl_cutout_o ltsl_o ltsl_onetrans ltsl_onetrans_o ltsl_overlay ltsl_overlay_one ltsl_trans ltsl_trans_o ltsl_twotrans ltsl_twotrans_o 外

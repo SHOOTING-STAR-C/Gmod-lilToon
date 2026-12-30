@@ -15,7 +15,7 @@ GMod 最多只让注册 242 个自定义参数和 13 个内置参数，已经满
 
 | 承载参数 | 数字前缀默认值 | 可加的字段 | 作用 |
 |---|---|---|---|
-| `$asunlit` | 0 | minimum, maximum, mono, lift, tint | 光照下限和上限、单色化、暗部提亮、主光 RGB 倍率 |
+| `$asunlit` | 0 | minimum, maximum, mono, lift, vertex, tint | 光照下限和上限、单色化、旧版暗光补偿、补光强度、主光 RGB 倍率 |
 | `$shadowstrength` | 1 | border, blur, border2, blur2, border3, blur3, env, tint | 三段阴影的边界和宽度、环境影响、三段阴影共用的 RGB 倍率 |
 | `$anisotropyscale` | 1 | width, across, shift, power, width2, across2, shift2, power2 | 两组高光的切线宽度、副切线宽度、偏移和权重 |
 | `$outlinezbias` | 0 | uv, motion, hsvg, lit, light | 描边的变换、动画、调色和受光，也兼容 v1（详见[材质指南](materials.md)） |
@@ -48,7 +48,7 @@ GMod 最多只让注册 242 个自定义参数和 13 个内置参数，已经满
 }
 ```
 
-- 组件类型：f 是任意有限浮点，u 是 0 到 1，b 是 0 或 1，p 是正数，n 是非负数，s 是 −1 到 1；整数枚举的范围见下文各处说明。颜色按线性值填。KeyLightTint、ShadowTint、LowLightLift 是工程自己加的控制项。
+- 组件类型：f 是任意有限浮点，u 是 0 到 1，b 是 0 或 1，p 是正数，n 是非负数，s 是 −1 到 1；整数枚举的范围见下文各处说明。颜色按线性值填。KeyLightTint、ShadowTint 是工程扩展。LowLightLift 只对旧版程序有效。`_VertexLightStrength` 默认为 0，设为 1 可启用全部补光。
 - 作者包里的 `packed.schema.json` 列出了全部可用属性、类型和默认值；配到 VS Code 里可以补全和做范围提示。跨字段限制和 511 字节限制由 `pack` 和模型编译检查。
 - 只有扩展字段里明确写了，才会覆盖同名的独立参数。`tint` 会乘到对应颜色上，Alpha 不变。上下限两个都写时，下限不能高于上限；只写一个又和独立参数打架时，下限会被上限封顶。`light` 是个组合字段，没写的分量补成 10、−8、0。
 - 只写纯数字当然也行。版本不对、标签重复或未知、长度不对、分量越界，这一组扩展就整体作废，只保留能读出来的数字前缀。工具会直接拒绝不合法的输入，原生端在创建绘制状态时会打警告。

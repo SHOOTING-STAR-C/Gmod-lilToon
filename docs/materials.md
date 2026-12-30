@@ -144,7 +144,7 @@
 
 新版核心自动接收 Source 手电和 `ProjectedTexture`。安装时同步更新 DLL 和 `lilsrc_flashlight_ps30.vcs`，已有模型包无需重编。灯光按投影纹理、距离、表面法线和可用的阴影深度图叠加。`$asunlit 1` 会让材质保持不受光，`$monochromelighting 1` 会把彩色灯光转成灰度。
 
-手电使用主图、调色、透明遮罩和两层法线。光照过渡由第一段阴影的 `$shadowborder`、`$shadowblur` 和 `$shadownormalstrength` 控制，阴影侧按 `$shadowcolor`、`$shadowstrength` 和 `$shadowstrengthmask` 的红通道调色。`$useshadow 0` 关闭这层染色。强光会按 RGB 峰值等比例压低，减轻暗处脸部过曝。手电不会额外叠加镜面高光。
+手电使用主图、调色、透明遮罩和两层法线。光照过渡由第一段阴影的 `$shadowborder`、`$shadowblur` 和 `$shadownormalstrength` 控制，阴影侧按 `$shadowcolor`、`$shadowstrength` 和 `$shadowstrengthmask` 的红通道调色。`$useshadow 0` 关闭这层染色。投射灯先按 `$lightmaxlimit` 逐通道限幅，再做单色化，并按 `$asunlit` 降低贡献。没有环境光下限或额外的强光压缩。手电不会额外叠加镜面高光。
 
 第二、第三主图的颜色和透明度变化暂未纳入追加光照。自发光、MatCap 和描边只在原来的绘制通道中处理。
 
@@ -205,7 +205,7 @@
 | 法线 | 用普通 Source RGB 法线就保持 `$unitybc 0`；用 Unity 原始压缩数据就整套导出 |
 | MatCap | 指定 `$matcaptex` 和混合强度，第二层绑 `$matcap2ndtex`。遮罩默认当白色 |
 | 金属 | 开 `$usereflection 1`，配好金属度、光滑度和反射图。`$applyspecular` 管直接镜面，`$applyreflection` 管环境反射 |
-| 暗部 | 先调 `$lightminlimit` 和 `$lightmaxlimit`。设 `$lowlightlift 0` 可以单独关掉 Source 的暗光补偿 |
+| 暗部 | 调 `$lightminlimit` 和 `$lightmaxlimit`。先确认模型包已用新版工具重编 |
 | 边缘光和背光 | 分别看 `$userim`、`$userimshade`、`$usebacklight`，再微调边界和法线权重 |
 | 闪粉 | 开 `$useglitter 1`，核对 `$glittercolortex` 和 UV。镜头不动时看亮点会不会随时间变 |
 | 透明 | 分清裁切、半透明混合和深度预绘。`$precutoff` 默认 −1，只有透明材质设了非负阈值才会多画一遍 |
@@ -214,8 +214,9 @@
 
 | 参数 | 作用 |
 |---|---|
-| `$lowlightlift` | Source 暗光补偿，默认 0.65，0 关掉。亮度接近 1 时逐渐退出，按最亮通道取统一的增益 |
-| 极暗场景 | 暗光补偿开着时，用的是材质限幅前的场景光（环境光 + 主光 + 附加灯）。最亮通道在线性 0 到 0.05 之间时，表面、反射、MatCap、闪粉会平滑淡入；到了 0.05 就恢复普通光照。自发光在这之后才合成，完全不受光的材质保持原亮度。想严守材质光照下限就设 `$lowlightlift 0` |
+| `$lightminlimit`、`$lightmaxlimit` | 默认 0.05 和 1。主光、环境光、补光合并后逐通道限幅，再单色化、混合不受光比例。下限约束光色，阴影和贴图仍能让最终颜色更暗 |
+| `$asunlit` 的 `vertex` | 对应原版 `_VertexLightStrength`，取值 0 到 1，默认 0。要启用额外三盏灯，可在源 VMT 写 `"$asunlit" "0\|v2\|vertex=1"`，或在配套 JSON 里设 `"_VertexLightStrength": 1` |
+| `$lowlightlift` | 旧包的暗光补偿和 VCS 绑定字段。新版保留绑定格式，忽略旧补偿值。暗处不会统一压暗整层，MatCap、边缘光、闪粉和反射按各自受光设置混合 |
 | `$monochromelighting`、`$asunlit` | 对应 lilToon 的光照去色和无光照混合，默认 0 |
 | `$reflectioncubehigh`、`$reflectioncuberange` | 配套导出器生成的高位立方体贴图和线性范围。低位图放在 `$reflectioncubetex`。普通线性立方体贴图只用后者，范围保持 0 |
 | `$basetexture`、`$bumpmap`、`$bumpscale` | 底图、可选的 Source RGB 切线法线、法线 XY 强度 |

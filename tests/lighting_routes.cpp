@@ -18,9 +18,12 @@ static Addon::Binding read(const char* abi, const char* slots="002b0001002b0003"
 }
 
 int main() {
-    for (int mode=0; mode<3; ++mode) {
-        const char* versions[]={LIL_ADDON_ABI,LIL_PIXEL_ABI,LIL_PAIR_ABI};
-        auto binding=read(versions[mode]);
+    const char* versions[]={LIL_ADDON_ABI,LIL_PIXEL_ABI,LIL_PAIR_ABI,
+                            "93aeadd5a85a","d1c7eec7928f","8c630916855e"};
+    for (int version=0; version<6; ++version) {
+        const int mode=version%3;
+        auto binding=read(versions[version]);
+        assert(binding.legacy==(version>=3));
         assert(Addon::valid(binding,926));
         for (int i=0; i<=3; ++i) {
             for(int depth=0; depth<2; ++depth) {

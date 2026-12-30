@@ -15,7 +15,7 @@ struct Binding {
     const char *name = nullptr;
     float lift = 0;
     Route main, pre;
-    bool invalid = false, paired = false;
+    bool invalid = false, paired = false, legacy = false;
     const char *shader() const {
         return name && !strcmp(name, LIL_CORE_KEY) ? "lilsrc_surface_ps30" : name;
     }
@@ -47,9 +47,14 @@ inline Binding read(IMaterialVar *v) {
         memcmp(p, "|d1|", 4) || p[20] != '|' ||
         memcmp(end - 5, "_ps30", 5))
         return b;
-    b.paired = !memcmp(p+21, "glt_" LIL_PAIR_ABI "_", head);
-    const bool pixelOnly = !memcmp(p+21, "glt_" LIL_PIXEL_ABI "_", head);
-    if (!b.paired && !pixelOnly && memcmp(p+21, prefix, head))
+    // 旧包自带像素程序，沿用发布时的寄存器布局和补光方式。
+    const bool oldStandard = !memcmp(p+21, "glt_93aeadd5a85a_", head);
+    const bool oldPixel = !memcmp(p+21, "glt_d1c7eec7928f_", head);
+    const bool oldPair = !memcmp(p+21, "glt_8c630916855e_", head);
+    b.legacy = oldStandard || oldPixel || oldPair;
+    b.paired = oldPair || !memcmp(p+21, "glt_" LIL_PAIR_ABI "_", head);
+    const bool pixelOnly = oldPixel || !memcmp(p+21, "glt_" LIL_PIXEL_ABI "_", head);
+    if (!oldStandard && !b.paired && !pixelOnly && memcmp(p+21, prefix, head))
         return b;
     b.main.pixel = b.pre.pixel = pixelOnly;
     auto field = [](const char *s, int &value) {

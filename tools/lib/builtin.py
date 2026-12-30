@@ -41,7 +41,7 @@ def bind(abi, programs, sources, records, *, shared=False, readout=None):
     result = []
     for text, wire in zip(sources, descriptors, strict=True):
         field = re.search(r'"\$lowlightlift"\s*"([^"]*)"', text, re.I)
-        lift = float(field[1]) if field else 0.65
+        lift = float(field[1]) if field else 0
         value = f"{lift}|d1|{wire}|{name}"
         if field:
             text = text[:field.start(1)] + value + text[field.end(1):]

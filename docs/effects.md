@@ -13,7 +13,7 @@
 | 珍珠、缎面的柔和反光 | `$matcaptex`、`$matcap2ndtex` | 灯不动转视角，两层分别关掉看各自的亮带 |
 | 金属扣、亮面、磨砂表面 | `$usereflection`、`$metallic`、`$smoothness` | 分开开关 `$applyspecular`、`$applyreflection`，分清直接高光和环境反射 |
 | 动漫那种明暗分界 | `$useshadow`、`$shadowborder`、`$shadowblur`、`$shadowcolortex` | 相机不动转光源，检查三段色阶和局部遮罩 |
-| 暗处还能看出颜色 | `$lightminlimit`、`$lowlightlift` | 在同一个室内测。后者是 Source 的暗光补偿，跟 Unity 对比的时候先设成 0 |
+| 暗处还能看出颜色 | `$lightminlimit`、`$lightmaxlimit` | 默认 0.05 和 1。在同一室内测试受光开关和阴影强度 |
 | 亮边、暗边、逆光 | `$userim`、`$userimshade`、`$usebacklight` | 镜头和光源分开动，看轮廓内侧 |
 | 外部轮廓线 | `$useoutline`、`$outlinewidth`、`$outlinecolor` | 看剪影外沿。独立描边会多画一次 |
 

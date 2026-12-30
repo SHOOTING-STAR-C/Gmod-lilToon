@@ -427,61 +427,82 @@ int main(int argc, char **argv) {
     expect("unlit contribution", 0x8000ff00);
     p[37].y = 0.5f;
     expect("split light response", 0x80108f00);
-    // The Source adaptation fades the surface before glow, without changing alpha.
+    // 与原版一致，先合并灯光，再逐通道限幅。旧绑定数值不改变新版亮度。
     p[33] = {};
     p[73] = {0, 0, .65f, 0};
     p[112].x = .05f;
     p[87] = {};
-    expect("dark ambient suppresses light minimum", 0x80000000);
+    expect("全黑保留材质下限", 0x800d0000);
+    p[33].x = 1;
+    p[37].y = 0;
+    expect("不受光图层在暗处保留颜色", 0x8000ff00);
+    p[33] = {};
     p[73].z = 0;
-    expect("linear probe keeps material minimum", 0x800d0000);
-    p[73].z = .65f;
     p[87] = {.025f, .025f, .025f, 1};
-    expect("half dark response", 0x80140000);
+    expect("弱光保持下限", 0x800d0000);
     p[87] = {.05f, .05f, .05f, 1};
-    expect("full indoor response", 0x80280000);
+    expect("下限处连续", 0x800d0000);
+    p[87] = {.25f, .25f, .25f, 1};
+    expect("中间亮度不做增益", 0x80400000);
+    p[87] = {3, .25f, 0, 1};
+    p[73].x = 1;
+    expect("逐通道限幅后单色化", 0x806f0000);
+    p[73].y = .5f;
+    expect("单色化后混合不受光比例", 0x80b70000);
+    p[73] = {};
+    p[112].y = .6f;
+    expect("强光受材质上限约束", 0x80990000);
+    p[112].y = 1;
     p[87] = {.01f, .01f, .01f, 1};
+    v[217] = {0, 0, -1, 0};
+    v[218] = {.09f, .09f, .09f, 0};
     if (pixel) {
-        p[87].w = 0;
-        v[217] = {0, 0, 1, 0};
-        v[218] = {.04f, .04f, .04f, 0};
         p[61] = {1, 0, 0, 0};
-        expect("fill plus key bring back the surface", 0x80320000);
-        // The sampled pixel is inside the light. All three vertices are out of range.
-        v[217] = {-.5f, .5f, 1, 1};
+        p[90].z = p[90].w = -1;
+    } else {
+        v[50].x = 1;
+        v[219] = {1, 0, 0, 0};
+    }
+    expect("背向补光并入主光再限幅", 0x801a0000);
+    v[218] = {0, .24f, 0, 0};
+    p[73].x = 1;
+    expect("彩色补光参与单色化", 0x801e0000);
+    p[73].y = .5f;
+    expect("补光遵循部分不受光设置", 0x808e0000);
+    p[73] = {};
+    v[218] = {.09f, .09f, .09f, 0};
+    v[217] = {-.5f, .5f, 1, 1};
+    if (pixel) {
         p[61] = {0, 0, 1, 1.1f};
-        expect("per-pixel point light inside triangle", 0x80320000);
+        expect("逐像素补光覆盖三角形内部", 0x801a0000);
         p[61].w = .9f;
-        expect("per-pixel range cutoff", 0x80020000);
+        expect("超出补光范围", 0x800d0000);
         p[61].w = 0;
         p[87].w = 2;
         v[219].z = 10;
         v[218].w = -9;
-        expect("spot axis", 0x80320000);
+        expect("聚光灯轴心", 0x801a0000);
         v[219].z = -10;
-        expect("outside spot", 0x80020000);
+        expect("聚光锥外", 0x800d0000);
         v[217] = v[218] = v[219] = {};
         p[62] = p[63] = {1, 0, 0, 0};
         v[220] = v[223] = {0, 0, 1, 0};
-        v[221] = v[224] = {.02f, .02f, .02f, 0};
-        expect("second and third fill lights", 0x80320000);
+        v[221] = v[224] = {.045f, .045f, .045f, 0};
+        p[90].z = p[90].w = 0;
+        expect("第二和第三盏补光", 0x801a0000);
         p[90].z = p[90].w = -1;
-        expect("inactive slots ignore stale vertex constants", 0x80020000);
+        expect("忽略已禁用补光", 0x800d0000);
         v[220] = v[221] = v[223] = v[224] = {};
     } else {
-        v[50].x = 1;
-        v[217] = {0, 0, 1, 0};
-        v[218] = {.04f, .04f, .04f, 0};
-        v[219] = {1, 0, 0, 0};
-        expect("legacy fill plus key", 0x80320000);
-        v[217] = {-.5f, .5f, 1, 1};
         v[219] = {0, 0, 1, 1.1f};
-        expect("legacy only samples triangle vertices", 0x80020000);
+        expect("顶点补光只采样三角形顶点", 0x800d0000);
         v[50] = v[217] = v[218] = v[219] = {};
     }
     p[87] = {};
     p[33].z = 1;
-    expect("emission remains visible in darkness", 0x8000ff00);
+    expect("自发光与暗处底色相加", 0x800dff00);
+    p[112].x = 0;
+    expect("明确指定零下限时保留自发光", 0x8000ff00);
     p[73].y = 1;
     expect("unlit surface remains visible", 0x80ffff00);
     p[87] = {.25f, .25f, .25f, 1};
@@ -793,8 +814,14 @@ int main(int argc, char **argv) {
     p[133] = {1, 0, 0, 1};
     p[134].x = 0;
     p[87] = {};
-    p[84] = {.5f, .5f, .5f, 0};
-    expect("outline ambient tint", 0xff204080);
+    for (int i = 80; i < 86; ++i)
+        p[i] = {.5f, .5f, .5f, 0};
+    expect("描边使用相同的环境光", 0xff204080);
+    p[112].w = 1;
+    expect("描边跟随材质不受光设置", 0xff4080ff);
+    p[112].w = 0;
+    for (int i = 80; i < 86; ++i)
+        p[i] = {};
     p[133].x = 0;
     for (auto &vertex : mesh)
         vertex.normal = {1, 0, 0, 0};

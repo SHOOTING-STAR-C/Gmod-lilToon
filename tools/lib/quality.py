@@ -7,8 +7,6 @@ from .author import templates
 
 
 def build_quality(out, variants, abi):
-    if abi != '93aeadd5a85a':
-        raise ValueError(f'Released standard ABI changed: {abi}')
     shader = SHADERS / 'surface_ps30_pixel.hlsl'
     src = vcs.expand(shader).encode()
     with ThreadPoolExecutor(max_workers=4) as pool:

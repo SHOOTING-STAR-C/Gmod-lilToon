@@ -104,7 +104,7 @@ if (UsingFlashlight(params)) {
         pixels.SetPixelShaderConstant(77, normalST);
         params[BUMP2NDUV]->GetVecValue(pixels.rows[78], 4);
         pixels.SetPixelShaderConstant(79, flags);
-        // Keep the original 20 live rows. An additive light needs no ambient floor.
+        pixels.rows[118][0] = f(AASTRENGTH);
         float bands[4] = {f(SHADOWBORDER), f(SHADOWBLUR)};
         fields.adjust(67, bands);
         limits[0] = f(SHADOWNORMALSTRENGTH);

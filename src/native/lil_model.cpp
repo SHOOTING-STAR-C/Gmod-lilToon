@@ -15,6 +15,7 @@ END_SHADER_PARAMS
 #include "pixel_block.h"
 #include "packed_inputs.inc"
 #include "geometry.inc"
+#include "lighting.inc"
 static constexpr int OUTLINEWIDTHMASK = FLASHLIGHTTEXTURE;
 #include "surface_state.inc"
 #include "style_inputs.inc"
@@ -583,30 +584,18 @@ void render(IMaterialVar **params, IShaderShadow *pShaderShadow, IShaderDynamicA
             pShaderAPI->SetPixelShaderStateAmbientLightCube(0);
             LightState_t state = {};
             pShaderAPI->GetDX9LightState(&state);
-            int extraCount = clamp(state.m_nNumLights - 1, 0, 3);
+            const float strength = binding.legacy ? 1.f : fields.vertexLightStrength();
+            int extraCount = strength > 0 ? clamp(state.m_nNumLights - 1, 0, 3) : 0;
             const auto route = binding.pass(prepass, extraCount);
             const bool pixelFill = route.pixel;
             float exponent[3] = {-1, -1, -1};
             if (!pixelFill) {
-                float countRegister[4] = {(float)extraCount, 0, 0, 0};
-                pShaderAPI->SetVertexShaderConstant(50, countRegister);
-                for (int j = 0; j < extraCount; j++) {
-                    const LightDesc_t &l = pShaderAPI->GetLight(j + 1);
-                    bool local = l.m_Type != MATERIAL_LIGHT_DIRECTIONAL;
-                    Vector pos = local ? l.m_Position : -l.m_Direction;
-                    float data[5][4] = {{pos.x, pos.y, pos.z, (float)local},
-                                        {l.m_Color.x, l.m_Color.y, l.m_Color.z, 0},
-                                        {local ? l.m_Attenuation0 : 1, local ? l.m_Attenuation1 : 0,
-                                         local ? l.m_Attenuation2 : 0, local ? l.m_Range : 0},
-                                        {l.m_Direction.x, l.m_Direction.y, l.m_Direction.z, l.m_PhiDot},
-                                        {1.0f / MAX(l.m_ThetaDot - l.m_PhiDot, 0.0001f), MAX(l.m_Falloff, 0.001f),
-                                         (float)(l.m_Type == MATERIAL_LIGHT_SPOT), 0}};
-                    pShaderAPI->SetVertexShaderConstant(217 + 5 * j, &data[0][0], 5);
+                uploadVertexLights(pShaderAPI, extraCount, strength, binding.legacy);
+                if (binding.legacy) {
+                    for (int lane = 1; lane <= 3; lane += 2)
+                        if (pixels.rows[67][lane] > 0 && pixels.rows[67][lane] < 1)
+                            pixels.rows[67][lane] = MIN(1.f, pixels.rows[67][lane] * 1.25f);
                 }
-                // Keep the published pixel program. Only widen nonzero shadow ramps.
-                for (int lane = 1; lane <= 3; lane += 2)
-                    if (pixels.rows[67][lane] > 0 && pixels.rows[67][lane] < 1)
-                        pixels.rows[67][lane] = MIN(1.f, pixels.rows[67][lane] * 1.25f);
             } else {
                 // Refraction can reconstruct screen UV from VPOS without reserving
                 // three interpolators for projected position and the camera basis.
@@ -628,7 +617,8 @@ void render(IMaterialVar **params, IShaderShadow *pShaderShadow, IShaderDynamicA
                     float scale = spot ? 1.0f / MAX(l.m_ThetaDot - l.m_PhiDot, 0.0001f) : 0;
                     exponent[j] = spot ? MAX(l.m_Falloff, 0.001f) : 0;
                     float light[3][4] = {{pos.x, pos.y, pos.z, (float)local},
-                                         {l.m_Color.x, l.m_Color.y, l.m_Color.z, spot ? -l.m_PhiDot * scale : 0},
+                                         {l.m_Color.x * strength, l.m_Color.y * strength, l.m_Color.z * strength,
+                                          spot ? -l.m_PhiDot * scale : 0},
                                          {0, 0, 0, 0}};
                     if (spot)
                         for (int k = 0; k < 3; ++k)
@@ -639,27 +629,7 @@ void render(IMaterialVar **params, IShaderShadow *pShaderShadow, IShaderDynamicA
                 }
                 pShaderAPI->SetVertexShaderConstant(217, &data[0][0][0], 9);
             }
-            if (state.m_nNumLights) {
-                const LightDesc_t &l = pShaderAPI->GetLight(0);
-                bool local = l.m_Type != MATERIAL_LIGHT_DIRECTIONAL;
-                Vector pos = local ? l.m_Position : -l.m_Direction;
-                set(86, pos.x, pos.y, pos.z, local ? 1 : 0);
-                set(87, l.m_Color.x, l.m_Color.y, l.m_Color.z, 1);
-                if (local)
-                    set(88, l.m_Attenuation0, l.m_Attenuation1, l.m_Attenuation2, l.m_Range);
-                else
-                    set(88, 1, 0, 0, 0);
-                if (l.m_Type == MATERIAL_LIGHT_SPOT) {
-                    set(89, l.m_Direction.x, l.m_Direction.y, l.m_Direction.z, l.m_PhiDot);
-                    set(90, 1.0f / MAX(l.m_ThetaDot - l.m_PhiDot, 0.0001f), MAX(l.m_Falloff, 0.001f), 1, 0);
-                } else
-                    set(90, 0, 1, 0, 0);
-            } else {
-                set(86, 0, 0, 1, 0);
-                set(87, 0, 0, 0, 0);
-                set(88, 1, 0, 0, 0);
-                set(90, 0, 1, 0, 0);
-            }
+            uploadMainLight(pShaderAPI, state, set);
             if (pixelFill) {
                 pixels.rows[87][3] = exponent[0];
                 pixels.rows[90][2] = exponent[1];

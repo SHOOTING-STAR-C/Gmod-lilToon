@@ -148,9 +148,9 @@
 | `$aastrength` | 浮点 | `1` | Screen derivative scale for toon edges |
 | `$asunlit` | 浮点 | `0` | lilToon unlit blend |
 | `$flipnormal` | 浮点 | `0` | FlipNormal |
-| `$lightmaxlimit` | 浮点 | `32` | LightMaxLimit |
-| `$lightminlimit` | 浮点 | `0` | LightMinLimit |
-| `$lowlightlift` | 浮点 | `0.65` | Source low-light adaptation, 0 for linear probes |
+| `$lightmaxlimit` | 浮点 | `1` | LightMaxLimit |
+| `$lightminlimit` | 浮点 | `0.05` | LightMinLimit |
+| `$lowlightlift` | 浮点 | `0` | 旧版暗光补偿与模型程序绑定，新版仅保留绑定 |
 | `$monochromelighting` | 浮点 | `0` | lilToon monochrome lighting |
 | `$unitybc` | 整数 | `0` | Use imported BC mip order, sRGB masks and DXT5nm normals |
 

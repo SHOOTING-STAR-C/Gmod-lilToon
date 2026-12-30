@@ -6,6 +6,15 @@ import subprocess
 
 from .paths import NATIVE, ROOT
 from .ps32 import AMBIENT, inspect, link, live_rows
+from .builtin import OUTLINES
+
+
+# 旧包的着色器字节码由模型提供，核心只需保持每个程序的动态常量顺序。
+# 描边随公共核心一起更新，不使用模型包里的程序。
+RELEASED_LAYOUTS = (
+    "5255184677a26233105ff1eabc155611d16edf7ba659645b9acbb6629f7da29b",
+    "818198245c755267d288cfaffec298d7b1bff2dab956507452c5f68407cd8013",
+)
 
 
 def templates(out, programs, *, pixel=False):
@@ -31,6 +40,12 @@ def templates(out, programs, *, pixel=False):
             data.extend(struct.pack("<II", *pair))
         data.extend(binary)
         digest.update(bytes([len(live), *live]))
+    layout = hashlib.sha256()
+    for index, live in enumerate(layouts):
+        if index not in OUTLINES:
+            layout.update(bytes([len(live), *live]))
+    if layout.hexdigest() != RELEASED_LAYOUTS[pixel]:
+        raise ValueError(f"旧版模型的动态常量布局发生变化，逐像素补光={pixel}")
     digest.update(data)
     abi = digest.hexdigest()[:12]
     (out / ("pixel_templates.bin" if pixel else "templates.bin")).write_bytes(abi.encode() + data)

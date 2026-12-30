@@ -9,9 +9,7 @@ float4 ink : register(c132);
 float4 options : register(c133); // light, multiply source opacity, premultiply, source alpha
 float4 maskSettings : register(c134);
 float4 maskTransform : register(c135);
-float4 lightCube[6] : register(c80);
-float4 sun : register(c86);
-float4 sunColor : register(c87);
+#include "lighting.hlsl"
 float4 limits : register(c112);
 #if OUTLINE_EXT
 float4 inkST : register(c136);
@@ -37,6 +35,7 @@ float3 correctInk(float3 rgb) {
 struct Hull {
     float3 world : TEXCOORD1;
     float3 normal : TEXCOORD2;
+    float3 fill : TEXCOORD4;
     float4 coords : TEXCOORD5;
 };
 #if SURFACE_P1
@@ -68,11 +67,10 @@ float4 main(Hull i, float face : VFACE) : COLOR0 {
     color.a*=a;
 #endif
     float3 n=normalize(i.normal);
-    float3 axis=n*n;
-    float3 ambient=axis.x*(n.x>0 ? lightCube[0].rgb : lightCube[1].rgb)
-                  +axis.y*(n.y>0 ? lightCube[2].rgb : lightCube[3].rgb)
-                  +axis.z*(n.z>0 ? lightCube[4].rgb : lightCube[5].rgb);
-    float3 L=sun.xyz-i.world*sun.w;
+    float3 L,ambient;
+    // c112.zw 存单色化和不受光比例，两处空分量存聚光锥参数。
+    float3 lighting=mainLighting(i.world,i.fill,limits.xy,limits.zw,float2(lightColor.w,maskSettings.w),L,ambient);
+    lighting=min(lighting,limits.y);
 #if OUTLINE_EXT
     // lilToon LIL_APPLY_OUTLINE_COLOR projects both axes into the view plane.
     [branch] if(litInk.a>0) {
@@ -83,8 +81,7 @@ float4 main(Hull i, float face : VFACE) : COLOR0 {
         color.rgb=lerp(color.rgb,litInk.rgb*lerp(1,sampleInk.rgb,litParams.z),w);
     }
 #endif
-    float nl=saturate(dot(n,L)*rsqrt(max(dot(L,L),1e-8)));
-    color.rgb*=lerp(1,clamp(ambient+nl*sunColor.rgb,limits.x,limits.y),options.x);
+    color.rgb*=lerp(1,lighting,options.x);
     color.rgb*=lerp(1,color.a,options.z);
     return color;
 }
