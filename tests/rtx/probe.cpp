@@ -1,3 +1,4 @@
+#define NOMINMAX
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <cassert>
@@ -20,6 +21,29 @@ void info(const char* format, ...) {
 }
 }
 #include "rtx_liltoon_probe.h"
+#include "rtx_liltoon_hull.h"
+using liltoon::WidthMask;
+using liltoon::width;
+using liltoon::shiftDepth;
+
+static void checkWidth() {
+    const uint8_t mask[] = {0, 255, 255, 0};
+    WidthMask map{mask, 2, 2, 1, 2};
+    assert(width(0, 0, 0, {}, 10, 0) == 1);
+    assert(width(0, 0, 2, {}, 10, 0) == 0);
+    assert(width(510, 0, 2, {}, 10, 0) == 1);
+    assert(width(510.25f, .25f, 2, map, 10, 0) == 0);
+    assert(width(.75f, .25f, 0, map, 10, 0) == 1);
+    assert(width(.5f, .5f, 0, map, 10, 0) == .5f);
+    assert(width(-.25f, .25f, 0, map, 10, 1) == 10*.0254f);
+    float point[] = {1, 2, 3};
+    const float column[] = {0, 0, 1, 0};
+    shiftDepth(point, column, .25f);
+    assert(point[0] == 1 && point[1] == 2 && point[2] == 3.25f);
+    const float singular[] = {1, 0, 1, -1};
+    shiftDepth(point, singular, 1);
+    assert(point[0] == 1 && point[2] == 3.25f);
+}
 
 static void checkQuery(HMODULE module) {
     static_assert(sizeof(rtxliltoon_Info) == 24 && offsetof(rtxliltoon_Info, capabilities) == 8);
@@ -44,6 +68,7 @@ static void checkQuery(HMODULE module) {
 }
 
 int main(int argc, char** argv) {
+    checkWidth();
     assert(argc == 2);
     assert(GetModuleHandleW(L"d3d9.dll") == nullptr);
     reportRtxLilToon();

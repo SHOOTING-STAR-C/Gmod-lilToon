@@ -205,7 +205,7 @@ void render(IMaterialVar **params, IShaderShadow *pShaderShadow, IShaderDynamicA
 #include "layout/select.inc"
 
     // Optional depth-writing prepass for transparent surfaces.
-    auto drawLayer = [&](bool prepass) {
+    auto drawLayer = [&](bool prepass, bool hull = false) {
         const bool effects = pass.detail(prepass);
         const bool extended = mainDetail || effects;
         SHADOW_STATE {
@@ -234,7 +234,11 @@ void render(IMaterialVar **params, IShaderShadow *pShaderShadow, IShaderDynamicA
     if (!rtx && transparent && preCutoff >= 0)
         drawLayer(true);
     drawLayer(false);
-    if (rtx) return;
+    if (rtx) {
+        if (params[USEOUTLINE]->GetIntValue() && params[OUTLINEWIDTH]->GetFloatValue() > 0)
+            drawLayer(false, true);
+        return;
+    }
 #include "passes/outline_pass.inc"
 }
 END_SHADER

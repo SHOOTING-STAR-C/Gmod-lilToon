@@ -4,6 +4,12 @@ if (rtx) {
     pShaderShadow->EnableTexture(SHADER_SAMPLER0, true);
     materialState(pShaderShadow, pass, false, preCutoff, params[PREMULTIPLY]->GetIntValue() != 0,
                   params[TRANSPARENTZWRITE]->GetIntValue() != 0);
+    if (hull) {
+        pShaderShadow->EnableCulling(false);
+        pShaderShadow->EnableTexture(SHADER_SAMPLER1, true);
+        pShaderShadow->EnableTexture(SHADER_SAMPLER2, true);
+        pShaderShadow->EnableTexture(SHADER_SAMPLER3, true);
+    }
     Draw();
     return;
 }

@@ -13,6 +13,14 @@ void main(uint3 id:SV_DispatchThreadID) {
     m.samplerId=0;
     m.gradX=float2(0.01,0);
     m.gradY=float2(0,0.01);
+    if (id.x>=32 && id.x<44) {
+        // Target the red and green corners in D3D cube order (+X,-X,+Y,-Y,+Z,-Z).
+        float t=(id.x&1)==0 ? .75 : -.75;
+        float3 rays[6]={float3(1,t,-.75),float3(-1,t,.75),float3(.75,1,-t),
+                        float3(.75,-1,t),float3(.75,t,1),float3(-.75,t,-1)};
+        result[id.x]=float4(m.environment(rays[(id.x-32)/2],0),1);
+        return;
+    }
     LilToonHit h;
     h.uv=float2(0.1,0.1);
     h.pos=0;
@@ -22,5 +30,5 @@ void main(uint3 id:SV_DispatchThreadID) {
     // The view vector at the hit points back along the reflected ray.
     float3 incident=normalize(float3(-1,0,0.1));
     float3 reflected=reflect(incident,float3(0,0,1));
-    result[id.x]=m.shade(h,(id.x&1)==0 ? float3(0,0,1) : -reflected);
+    result[id.x]=m.shade(h,(id.x&1)==0 ? float3(0,0,1) : -reflected,uint2(id.x&1,0));
 }

@@ -9,7 +9,10 @@
 #define RTXLILTOON_CAP_EXPERIMENTAL_DRAW UINT64_C(32)
 
 /* Rows 0..15 hold transforms, sampler slots and flags, 16..30 hold fill lights,
-   and 32..147 mirror PixelBlock. Pair each successful Begin with End on the same thread. */
+   31 holds ink options, and 32..147 mirror PixelBlock. The cutoff is in 14.w.
+   Row 15 holds hull and width settings. Rows 57..60 carry the dither grid,
+   and 61..63 are reserved for cube face indices. Hull draws reuse 136..142
+   for outline parameters. Pair each successful Begin with End on the same thread. */
 typedef struct rtxliltoon_Draw {
     uint32_t structSize, abiVersion, parameterSchema, textureMask;
     float rows[148][4];

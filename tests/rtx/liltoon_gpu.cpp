@@ -71,8 +71,11 @@ int main()
     };
     VkMemoryRequirements req;
     VkBufferCreateInfo bc{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
-    bc.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
-    bc.size = 32768;
+    bc.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
+    constexpr unsigned materialCount = 24;
+    constexpr unsigned results = 152 * materialCount;
+    constexpr unsigned texels = (results + materialCount * 2) * sizeof(V);
+    bc.size = texels + 16 * sizeof(uint32_t);
     VkBuffer buf;
     VK(vkCreateBuffer(device, &bc, nullptr, &buf));
     vkGetBufferMemoryRequirements(device, buf, &req);
@@ -81,13 +84,18 @@ int main()
     VK(vkAllocateMemory(device, &a, nullptr, &bm));
     VK(vkBindBufferMemory(device, buf, bm, 0));
     void *cpu;
-    VK(vkMapMemory(device, bm, 0, 32768, 0, &cpu));
-    memset(cpu, 0, 32768);
+    VK(vkMapMemory(device, bm, 0, bc.size, 0, &cpu));
+    memset(cpu, 0, bc.size);
     static_assert(sizeof(V) == 16);
     auto *rows = static_cast<V *>(cpu);
-    // Test two view directions per material on a shared white texture.
-    // Base, rim, emission, shadow, dual MatCap, second layer, alpha mask, outline.
-    for (int j = 0; j < 8; j++)
+    // White interior, distinct corners for checking cube face selection and orientation.
+    auto *imageData = reinterpret_cast<uint32_t *>(static_cast<char *>(cpu) + texels);
+    memset(imageData, 255, 16 * sizeof(uint32_t));
+    imageData[3] = 0xff0000ff;
+    imageData[12] = 0xffff0000;
+    imageData[15] = 0xff00ff00;
+    // Also exercise the outline shell, coverage modes and both cube encodings.
+    for (unsigned j = 0; j < materialCount; j++)
     {
         auto *r = rows + 152 * j;
         r[0] = {1};
@@ -147,20 +155,64 @@ int main()
         }
         if (j == 6)
         {
+            r[14].y = 1;
             r[10].x = 13;
             r[151].y = 0;
             r[75] = {1, 0.5, 0, 0};
         }
-        if (j == 7)
+        if (j == 7 || j == 15)
         {
-            r[11].w = 0.45f;
-            r[12] = {0, 0, 0, 1};
+            r[15].x = 1;
+            r[12] = {0, 1, 0, 1};
+            r[31].w = 1;
+            r[148].y = 0;
+            if (j == 15) {
+                r[14] = {0, 0, 1, .6f};
+                r[75] = {1, .4f};
+            }
+        }
+        if (j >= 8 && j <= 11)
+        {
+            r[14] = {0, 0, 1, .5f};
+            r[64].w = .5f;
+            if (j == 8) r[64].w = .49f;
+            if (j == 9) {
+                r[145] = {2, .5f};
+                r[57] = {.25f, .75f};
+            }
+            if (j == 10) r[145] = {1, .5f};
+            if (j == 11) r[145] = {3, .51f};
+        }
+        if (j >= 16 && j < 22)
+        {
+            float faceIds[12];
+            for (auto &face : faceIds) face = -1;
+            faceIds[j - 16] = 0;
+            memcpy(r + 61, faceIds, sizeof(faceIds));
+        }
+        if (j == 22 || j == 23)
+        {
+            r[14] = {0, 0, 1, .5f};
+            r[64].w = j == 22 ? .5f : .25f;
+            if (j == 23) r[75] = {1, .75f}; // A separate mask can restore base texture coverage.
+        }
+        if (j >= 12 && j <= 14)
+        {
+            r[11] = {0, 6, 6};
+            r[149].z = 0;
+            r[103] = {1, 1, 1, 1};
+            r[104] = {1, 0, 0, 1};
+            r[105] = {1, 1};
+            r[106].z = 1;
+            r[120].w = 1;
+            if (j == 13) r[73].w = 2;
+            if (j == 14) r[61] = r[62] = r[63] = {-1, -1, -1, -1};
         }
     }
     VkImageCreateInfo im{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
     im.imageType = VK_IMAGE_TYPE_2D;
     im.format = VK_FORMAT_R8G8B8A8_UNORM;
-    im.extent = {1, 1, 1};
+    im.extent = {4, 4, 1};
     im.mipLevels = im.arrayLayers = 1;
     im.samples = VK_SAMPLE_COUNT_1_BIT;
     im.usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
@@ -207,7 +259,7 @@ int main()
     si.pSetLayouts = &layout;
     VkDescriptorSet set;
     VK(vkAllocateDescriptorSets(device, &si, &set));
-    VkDescriptorBufferInfo bi[2] = {{buf, 0, 24576}, {buf, 24576, 256}};
+    VkDescriptorBufferInfo bi[2] = {{buf, 0, results*sizeof(V)}, {buf, results*sizeof(V), materialCount*2*sizeof(V)}};
     VkDescriptorImageInfo ii{sampler, iv, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
     VkWriteDescriptorSet writes[4] = {};
     for (unsigned i = 0; i < 4; i++)
@@ -255,8 +307,11 @@ int main()
     ib.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
     vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0,
                          nullptr, 1, &ib);
-    VkClearColorValue white = {{1, 1, 1, 1}};
-    vkCmdClearColorImage(cb, image, ib.newLayout, &white, 1, &ib.subresourceRange);
+    VkBufferImageCopy copy{};
+    copy.bufferOffset = texels;
+    copy.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+    copy.imageExtent = im.extent;
+    vkCmdCopyBufferToImage(cb, buf, image, ib.newLayout, 1, &copy);
     ib.oldLayout = ib.newLayout;
     ib.newLayout = ii.imageLayout;
     ib.srcAccessMask = ib.dstAccessMask;
@@ -265,7 +320,7 @@ int main()
                          nullptr, 1, &ib);
     vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);
     vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_COMPUTE, pipelineLayout, 0, 1, &set, 0, nullptr);
-    vkCmdDispatch(cb, 1, 1, 1);
+    vkCmdDispatch(cb, materialCount / 8, 1, 1);
     VkMemoryBarrier barrier{VK_STRUCTURE_TYPE_MEMORY_BARRIER, nullptr, VK_ACCESS_SHADER_WRITE_BIT,
                             VK_ACCESS_HOST_READ_BIT};
     vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_HOST_BIT, 0, 1, &barrier, 0,
@@ -276,16 +331,24 @@ int main()
     submit.pCommandBuffers = &cb;
     VK(vkQueueSubmit(queue, 1, &submit, VK_NULL_HANDLE));
     VK(vkQueueWaitIdle(queue));
-    auto result = rows + 1536;
+    auto result = rows + results;
+    const V red{1, 0, 0, 1}, green{0, 1, 0, 1};
     const V expected[] = {{1, 0, 0, 1},   {1, 0, 0, 1},   {0, 1, 0, 1},     {0, 0, 1, 1},
                           {1, 0, 2, 1},   {1, 0, 2, 1},   {.25f, 0, 0, 1},  {.25f, 0, 0, 1},
                           {1, 1, 1, 1},   {1, 1, 1, 1},   {.5f, .5f, 0, 1}, {.5f, .5f, 0, 1},
-                          {1, 0, 0, .5f}, {1, 0, 0, .5f}, {1, 0, 0, 1},     {.1251f, 0, 0, 1}};
+                          {1, 0, 0, .5f}, {1, 0, 0, .5f}, {0, 1, 0, 1}, {0, 1, 0, 1},
+                          {}, {}, {1, 0, 0, 1}, {},
+                          {1, 0, 0, .5f}, {1, 0, 0, .5f}, {}, {},
+                          {1, 0, 0, 1}, {1, 0, 0, 1}, {2, 0, 0, 1}, {2, 0, 0, 1},
+                          {0, 0, 0, 1}, {0, 0, 0, 1}, {0, 1, 0, 0}, {0, 1, 0, 0},
+                          red, green, red, green, red, green, red, green, red, green, red, green,
+                          red, red, red, red};
+    static_assert(sizeof(expected)/sizeof(V) == materialCount*2);
     bool ok = true;
-    for (int i = 0; i < 16; i++)
+    for (unsigned i = 0; i < materialCount * 2; i++)
     {
         auto v = result[i], w = expected[i];
-        printf("%d %.4f %.4f %.4f %.4f\n", i, v.x, v.y, v.z, v.w);
+        printf("%u %.4f %.4f %.4f %.4f\n", i, v.x, v.y, v.z, v.w);
         ok &= fabs(v.x - w.x) + fabs(v.y - w.y) + fabs(v.z - w.z) + fabs(v.w - w.w) < .005;
     }
     vkDestroyCommandPool(device, cmds, nullptr);

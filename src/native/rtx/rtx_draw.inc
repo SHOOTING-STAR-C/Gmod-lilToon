@@ -23,6 +23,7 @@ if (rtx) {
         LayerMath::motion(r[3], motion, motion[2], (float)pShaderAPI->CurrentTime(), false);
     if (pass.detail(false, false)) {
         pass.upload(&pixels, r[2], r[3], params[BASETEXTURETRANSFORM]->GetMatrixValue().Base(), false, false);
+        memcpy(r[57], pixels.rows[57], 4 * sizeof(r[0]));
         memcpy(r[128], pixels.rows[128], 4 * sizeof(r[0]));
         memcpy(r[143], pixels.rows[143], 5 * sizeof(r[0]));
     }
@@ -60,9 +61,54 @@ if (rtx) {
         r[11][1] = slot(6);
         r[11][2] = sharedMetal ? 6.f : slot(7);
     }
-    if (params[USEOUTLINE]->GetIntValue()) {
-        r[11][3] = f(OUTLINEWIDTH);
+    if (reflection && r[120][3] && !hull) {
+        slot(8);
+        if (splitCube) slot(10);
+    }
+    r[14][3] = pass.threshold();
+    r[15][3] = fields.light && fields.light->valid ? fields.light->widthUV[0] : 0;
+    if (hull) {
+        // The shell owns its samplers, independent of the main layout.
+        data.textureMask = 1;
+        const auto &ink = OutlineOptions::read(params[OUTLINEZBIAS], params[OUTLINEZBIAS]->GetStringValue());
+        r[11][3] = f(OUTLINEWIDTH) / 2.54f;
         params[OUTLINECOLOR]->GetVecValue(r[12], 4);
+        r[15][0] = 1;
+        r[15][1] = clamp(f(OUTLINEFIXWIDTH), 0.f, 1.f);
+        r[15][2] = ink.bias;
+        r[31][0] = f(OUTLINEENABLELIGHTING);
+        r[31][1] = ink.extended;
+        pShaderAPI->GetWorldSpaceCameraPosition(r[69]);
+        bind(SHADER_SAMPLER1, OUTLINETEX);
+        r[31][3] = slot(1);
+        if (masked) {
+            bind(SHADER_SAMPLER2, ALPHAMASK);
+            r[10][0] = slot(2);
+        }
+        if (params[OUTLINEWIDTHMASK]->IsTexture()) {
+            bind(SHADER_SAMPLER3, OUTLINEWIDTHMASK);
+            r[31][2] = slot(3);
+        }
+        if (ink.extended) {
+            for (int j = 0; j < 4; ++j) {
+                r[136][j] = ink.uv[j];
+                r[138][j] = ink.hsvg[j];
+                r[139][j] = ink.lit[j];
+                r[140][j] = ink.light[j];
+            }
+            r[140][3] = ink.hsvg.present;
+            if (rawBC) {
+                r[136][3] += r[136][1];
+                r[136][1] *= -1;
+            }
+            LayerMath::motion(r[137], ink.motion.v, ink.motion[2], (float)pShaderAPI->CurrentTime(), false);
+            float view[16];
+            pShaderAPI->GetMatrix(MATERIAL_VIEW, view);
+            for (int j = 0; j < 3; ++j) {
+                r[141][j] = view[4 * j];
+                r[142][j] = view[4 * j + 1];
+            }
+        }
     }
     // Only animated rows carry time since the entire block is part of the cache key.
     r[13][1] = style.selected();
@@ -96,7 +142,7 @@ if (rtx) {
     if (beginRtxToon(data)) {
         struct Scope { ~Scope() { endRtxToon(); } } scope;
         Draw();
-    } else {
+    } else if (!hull) {
         Draw();
     }
     return;

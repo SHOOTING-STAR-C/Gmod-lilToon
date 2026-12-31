@@ -25,7 +25,7 @@ try {
         if ($LASTEXITCODE) { throw "Failed to build the test DLL" }
         $Dll = "$work/d3d9.dll"
     }
-    cl.exe /nologo /std:c++17 /EHsc /utf-8 "/I$native" "$PSScriptRoot/probe.cpp"
+    cl.exe /nologo /std:c++17 /EHsc /utf-8 "/I$native" "/I$render" "$PSScriptRoot/probe.cpp"
     if ($LASTEXITCODE) { throw "Failed to build the ABI probe" }
     & ./probe.exe $Dll
     if ($LASTEXITCODE) { throw "ABI test failed" }
