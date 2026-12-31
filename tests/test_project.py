@@ -58,10 +58,11 @@ class ShaderContractTests(unittest.TestCase):
                     getter(invalid)
         native = (NATIVE / "lil_model.cpp").read_text(encoding="utf8")
         self.assertIn(f"{VS_BANK} * extended", native)
-        self.assertIn(f"{PS_BANK} * extended", native)
+        selection = (NATIVE / "layout/select.inc").read_text(encoding="utf8")
+        self.assertIn(f"{PS_BANK} * extended", selection)
 
     def test_layer_programs(self):
-        layout_header = (NATIVE / "layer_layout.h").read_text(encoding="utf8")
+        layout_header = (NATIVE / "layout/layer_layout.h").read_text(encoding="utf8")
         self.assertRegex(layout_header, rf"FirstProgram\s*=\s*{LAYER_START};")
         self.assertEqual(LAYER_START, PS_BANK * 2)
         for index in range(LAYER_START, PS_OUTLINE):
@@ -75,13 +76,13 @@ class ShaderContractTests(unittest.TestCase):
         for invalid in (0, 7):
             with self.assertRaises(ValueError):
                 layer_index(invalid, 0, 0)
-        layers = (SHADERS / "layers.hlsl").read_text(encoding="utf8")
+        layers = (SHADERS / "include/layers.hlsl").read_text(encoding="utf8")
         self.assertEqual(
             [int(v) for v in re.findall(r"register\(c(\d+)\)", layers)], list(range(32, 57))
         )
 
     def test_style_layouts(self):
-        hdr = (NATIVE / "style_layout.h").read_text(encoding="utf8")
+        hdr = (NATIVE / "layout/style_layout.h").read_text(encoding="utf8")
         for name, value in (
             ("OutlineVS", VS_OUTLINE),
             ("OutlinePS", PS_OUTLINE),
@@ -143,12 +144,12 @@ class ShaderContractTests(unittest.TestCase):
         self.assertIn('"Gmod-lilToon"', (MATERIALS / "demo.vmt").read_text(encoding="utf8"))
 
     def test_source_pixel_registers_are_reserved(self):
-        for file in SHADERS.glob("*.hlsl"):
+        for file in SHADERS.rglob("*.hlsl"):
             if file.name.endswith("_vs30.hlsl"):
                 continue
             for reg in re.findall(r"register\(\s*c(\d+)\s*\)", file.read_text(encoding="utf8")):
                 self.assertIn(int(reg), range(32, 224), file.name)
-        for file in NATIVE.iterdir():
+        for file in NATIVE.rglob("*"):
             if file.suffix not in (".cpp", ".inc", ".h"):
                 continue
             text = file.read_text(encoding="utf8")
@@ -156,38 +157,41 @@ class ShaderContractTests(unittest.TestCase):
                 self.assertEqual(int(reg), 0, file.name)
             for reg in re.findall(r"pShaderAPI->SetPixelShaderConstant\(\s*(\d+)", text):
                 self.fail(f"Bypassed PS32 staging in {file.name} at c{reg}")
-        block = (NATIVE / "pixel_block.h").read_text()
+        block = (NATIVE / "engine/pixel_block.h").read_text()
         self.assertIn("count <= 22", block)
         self.assertIn("api->SetPixelShaderConstant(6,", block)
         self.assertIn("api->SetPixelShaderConstant(13,", block)
 
     def test_shader_names_and_bindings(self):
         source = (NATIVE / "lil_model.cpp").read_text(encoding="utf8")
-        self.assertIn('#include "parameters.inc"', source)
+        self.assertIn('#include "material/parameters.inc"', source)
+        shadow = (NATIVE / "passes/surface_shadow.inc").read_text(encoding="utf8")
+        outline = (NATIVE / "passes/outline_pass.inc").read_text(encoding="utf8")
         for stage in ("model_vs30", "surface_ps30"):
             self.assertTrue((SHADERS / (stage + ".hlsl")).is_file())
-            owner = source if stage == "model_vs30" else (NATIVE / "outline_pass.inc").read_text(encoding="utf8")
+            owner = shadow if stage == "model_vs30" else outline
             self.assertIn('"lilsrc_' + stage + '"', owner)
-        self.assertIn("SetPixelShader(binding.shader(), 0)", source)
-        self.assertNotIn('"lilsrc_surface_ps30"', source)
+        self.assertIn("SetPixelShader(binding.shader(), 0)", shadow)
+        self.assertNotIn('"lilsrc_surface_ps30"', source + shadow)
         pixel = (SHADERS / "surface_ps30.hlsl").read_text(encoding="utf8")
         samplers = [int(i) for i in re.findall(r"register\(s(\d+)\)", pixel)]
         self.assertEqual(sorted(samplers), list(range(11)))
-        extended = (SHADERS / "main_surface.hlsl").read_text(encoding="utf8")
+        extended = (SHADERS / "include/main_surface.hlsl").read_text(encoding="utf8")
         slots = [int(i) for i in re.findall(r"register\(s(\d+)\)", extended)]
         self.assertEqual(sorted(slots), list(range(11, 16)))
         constants = [int(i) for i in re.findall(r"register\(c(\d+)\)", extended)]
         self.assertEqual(constants, list(range(128, 132)) + list(range(74, 80)))
-        coverage = (SHADERS / "coverage.hlsl").read_text()
+        coverage = (SHADERS / "include/coverage.hlsl").read_text()
         self.assertEqual(
             [int(i) for i in re.findall(r"register\(c(\d+)\)", coverage)],
             list(range(143, 148)) + list(range(57, 61)),
         )
         self.assertNotIn("sampler2D", coverage)
+        bindings = (NATIVE / "passes/surface_textures.inc").read_text(encoding="utf8")
         for slot in slots:
-            self.assertIn(f"SHADER_SAMPLER{slot},", source)
-        # The offline preview extracts vec4 and four-scalar register assignments.
-        # Warn if a source formatting change suddenly hides a binding.
+            self.assertIn(f"SHADER_SAMPLER{slot},", bindings)
+        # Check the register assignments shared by the author tool and the runtime.
+        source = (NATIVE / "material/surface_constants.inc").read_text(encoding="utf8")
         regs = {int(n) for n in re.findall(r"vector\((\d+),\s*\w+\)", source)}
         regs.update(
             int(n) for n in re.findall(r"set\((\d+),\s*(?:f\(\w+\),\s*){3}f\(\w+\)\)", source)

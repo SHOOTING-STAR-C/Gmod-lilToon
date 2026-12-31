@@ -77,7 +77,7 @@ sampler2D glitterMap : register(s9);
 #endif
 
 #if MAIN_DETAIL
-#include "../main_surface.hlsl"
+#include "../include/main_surface.hlsl"
 #endif
 
 struct PixelInput {
@@ -137,7 +137,7 @@ float3 blendLayer(float3 dst, float3 src, float3 weight, float mode) {
     return lerp(dst,target,weight);
 }
 #if LAYER_LAYOUT
-#include "../layers.hlsl"
+#include "../include/layers.hlsl"
 #endif
 #if STYLE
 #include "style_pixel.hlsl"

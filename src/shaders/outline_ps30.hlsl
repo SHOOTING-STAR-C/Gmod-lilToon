@@ -1,6 +1,6 @@
 // Back-facing hull only. The outline pass does not borrow any surface samplers.
 #if SURFACE_P1
-#include "coverage.hlsl"
+#include "include/coverage.hlsl"
 #endif
 sampler2D baseTex : register(s0);
 sampler2D inkTex : register(s1);
@@ -9,7 +9,7 @@ float4 ink : register(c132);
 float4 options : register(c133); // light, multiply source opacity, premultiply, source alpha
 float4 maskSettings : register(c134);
 float4 maskTransform : register(c135);
-#include "lighting.hlsl"
+#include "include/lighting.hlsl"
 float4 limits : register(c112);
 #if OUTLINE_EXT
 float4 inkST : register(c136);

@@ -1,6 +1,6 @@
 // Back-facing hull only. The outline pass does not borrow any surface samplers.
 #if SURFACE_P1
-#include "../coverage.hlsl"
+#include "../include/coverage.hlsl"
 #endif
 sampler2D baseTex : register(s0);
 sampler2D inkTex : register(s1);

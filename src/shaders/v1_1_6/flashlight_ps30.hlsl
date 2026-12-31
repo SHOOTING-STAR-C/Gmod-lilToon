@@ -10,7 +10,7 @@ sampler2D shadowMap : register(s8);
 float4 tint : register(c64);
 float4 controls : register(c72); // bump scale, flip backfaces, monochrome, unlit
 float4 detail : register(c125); // strength-weighted shadow tint, Unity BC
-#include "../main_surface.hlsl"
+#include "../include/main_surface.hlsl"
 
 // In this pass the six ambient cube slots carry the projection and attenuation.
 row_major float4x4 worldToLight : register(c80);

@@ -7,8 +7,8 @@ struct IMaterialVar {
     int GetType() const { return MATERIAL_VAR_TYPE_STRING; }
     const char *GetStringValue() const { return value.c_str(); }
 };
-#include "../src/native/addon.h"
-#include "../src/native/compact_layout.h"
+#include "engine/addon.h"
+#include "layout/compact_layout.h"
 namespace Diag {
 void program(int, int) {}
 void warning(const char*, ...) { assert(false); }
@@ -22,7 +22,7 @@ struct IShaderDynamicAPI {
         memcpy(constants[first], data, n * sizeof(constants[0]));
     }
 };
-#include "../src/native/pixel_block.h"
+#include "engine/pixel_block.h"
 static int count = 5;
 int Addon::comboCount(const char*,const char*) { return count; }
 

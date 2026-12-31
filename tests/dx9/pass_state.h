@@ -62,7 +62,7 @@ struct IShaderShadow {
     void BlendOpSeparateAlpha(int x) { opA = x; }
 };
 #define MAX(a, b) ((a) > (b) ? (a) : (b))
-#include "../src/native/surface_state.inc"
+#include "passes/surface_state.inc"
 #undef MAX
 static void check() {
     IShaderShadow s;

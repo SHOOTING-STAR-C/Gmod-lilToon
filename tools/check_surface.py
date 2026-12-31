@@ -17,7 +17,7 @@ from tools.lib.contract import (
     VS_PIXEL,
     surface_options,
 )
-from tools.lib.paths import BUILD, PAYLOAD, ROOT, VSDEVCMD
+from tools.lib.paths import BUILD, NATIVE, PAYLOAD, ROOT, VSDEVCMD
 from tools.lib.vcs import unpack
 
 
@@ -62,8 +62,8 @@ def main():
         ):
             (folder / file).write_bytes(program)
     compiler, env = compiler_environment(args.vsdevcmd)
-    subprocess.run([compiler, "/nologo", "/EHsc", "/std:c++17", "/utf-8", "/I"+str(BUILD),
-                    str(ROOT / "tests/lighting_routes.cpp")], cwd=folder, check=True, env=env)
+    subprocess.run([compiler, "/nologo", "/EHsc", "/std:c++17", "/utf-8", "/I"+str(BUILD), "/I"+str(NATIVE),
+                    str(ROOT / "tests/dx9/lighting_routes.cpp")], cwd=folder, check=True, env=env)
     subprocess.run([str(folder / "lighting_routes.exe")], cwd=folder, check=True)
     subprocess.run(
         [
@@ -72,7 +72,8 @@ def main():
             "/EHsc",
             "/std:c++17", "/utf-8",
             "/O2",
-            str(ROOT / "tests/render_surface.cpp"),
+            "/I" + str(NATIVE),
+            str(ROOT / "tests/dx9/render_surface.cpp"),
             "d3d9.lib",
             "user32.lib",
         ],

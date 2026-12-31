@@ -128,6 +128,7 @@ def compile_library(sdk, vsdevcmd, native, build, *, source=NATIVE):
             ),
         )
         for name in names.split()
+        if name != "3dnow" or (sdk / group / "3dnow.cpp").exists()
     ]
     subprocess.run(
         [

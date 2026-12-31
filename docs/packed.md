@@ -1,6 +1,6 @@
 # 把多个设置写进一个参数（v2）
 
-[材质指南](materials.md) · [多图 VMT](../src/materials/multi_demo.vmt) · [字段定义](../src/native/packed_fields.inc) · [开发指南](development.md)
+[材质指南](materials.md) · [多图 VMT](../src/materials/multi_demo.vmt) · [字段定义](../src/native/material/packed_fields.inc) · [开发指南](development.md)
 
 GMod 最多只让注册 242 个自定义参数和 13 个内置参数，已经满了。所以同一组相关的数值会挤在一个已注册参数的引号里写：开头还是这个参数自己的值，后面用 `|v2|` 接命名字段。每个参数串最多 511 个 ASCII 字节。纹理还是走普通的 VMT 路径，贴图开关也还是要单独显式写。
 

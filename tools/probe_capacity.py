@@ -18,7 +18,7 @@ def expanded(total):
     if total <= start:
         raise ValueError(f"Use --total greater than {start}")
     types = (("FLOAT", "1.5"), ("INTEGER", "2"), ("TEXTURE", ""), ("VEC4", "[1 0 1 0]"))
-    lines = [(NATIVE / "parameters.inc").read_text(encoding="utf8")]
+    lines = [(NATIVE / "material/parameters.inc").read_text(encoding="utf8")]
     for i in range(start, total):
         kind, default = types[i % len(types)]
         lines.append(
@@ -46,7 +46,7 @@ def main():
     root = BUILD / "capacity-probe"
     root.mkdir(parents=True, exist_ok=True)
     source = shutil.copytree(NATIVE, root / "src", dirs_exist_ok=True)
-    (source / "parameters.inc").write_text(text, encoding="utf8")
+    (source / "material/parameters.inc").write_text(text, encoding="utf8")
     compiler = args.vsdevcmd
     os.chdir(root)
     compile_library(sdk, compiler, root, root, source=source)

@@ -1,7 +1,7 @@
 use super::{Lexer, Result};
 use std::{collections::BTreeMap, fs, path::Path};
 
-const TABLE: &str = include_str!("../../src/native/packed_fields.inc");
+const TABLE: &str = include_str!("../../src/native/material/packed_fields.inc");
 
 struct Group<'a> {
     carrier: String,

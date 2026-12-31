@@ -17,7 +17,7 @@ class Param:
 
 def parameters(source=None):
     if source is None:
-        source = (NATIVE / "parameters.inc").read_text(encoding="utf8")
+        source = (NATIVE / "material/parameters.inc").read_text(encoding="utf8")
     pattern = r'SHADER_PARAM\(\s*(\w+),\s*SHADER_PARAM_TYPE_(\w+),\s*"([^"]*)",\s*"([^"]*)"\s*\)'
     entries = [Param(*fields) for fields in re.findall(pattern, source)]
     if not entries or len(entries) != source.count("SHADER_PARAM("):
@@ -38,7 +38,7 @@ STYLE_SLOTS = ("STRENGTH", "BORDER", "BLUR", "COLOR1", "COLOR2", "COLOR3", "FLOW
 
 
 def style_profiles():
-    text = (NATIVE / "style_profiles.inc").read_text(encoding="utf8")
+    text = (NATIVE / "layout/style_profiles.inc").read_text(encoding="utf8")
     profiles = []
     for line in text.splitlines():
         if not line or line.startswith("//"):

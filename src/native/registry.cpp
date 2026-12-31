@@ -11,8 +11,8 @@
 #include <vector>
 #include "filesystem.h"
 #include "addon_abi.inc"
-#include "diagnostics.inc"
-#include "addon_files.inc"
+#include "engine/diagnostics.inc"
+#include "engine/addon_files.inc"
 
 class IShaderSystem;
 IShaderAPI *outlineTextureAPI = nullptr;

@@ -42,7 +42,7 @@ float vertexWidth(float2 uv) {
 #endif
 #endif
 #if GEOMETRY_FX
-#include "geometry_vs30.hlsl"
+#include "include/geometry_vs30.hlsl"
 #endif
 struct Input {
     float4 pos:POSITION, weights:BLENDWEIGHT, indices:BLENDINDICES;

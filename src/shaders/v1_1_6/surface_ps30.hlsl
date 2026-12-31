@@ -76,7 +76,7 @@ sampler2D glitterMap : register(s9);
 #endif
 
 #if MAIN_DETAIL
-#include "../main_surface.hlsl"
+#include "../include/main_surface.hlsl"
 #endif
 
 struct Surface {
@@ -106,10 +106,10 @@ float3 blendLayer(float3 dst, float3 src, float3 weight, float mode) {
     return lerp(dst,target,weight);
 }
 #if LAYER_LAYOUT
-#include "../layers.hlsl"
+#include "../include/layers.hlsl"
 #endif
 #if STYLE
-#include "../style.hlsl"
+#include "../include/style.hlsl"
 #endif
 float2 capCoords(float3 view,float3 n,float cancelRoll,float perspective,float4 st) {
     view=lerp(cross(cameraRight.xyz,cameraUp.xyz),view,perspective);

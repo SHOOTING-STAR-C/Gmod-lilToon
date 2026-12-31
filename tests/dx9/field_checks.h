@@ -20,7 +20,7 @@ namespace Diag {
 inline void warning(const char *, const char *) {}
 } // namespace Diag
 struct Shader {
-#include "../src/native/packed_inputs.inc"
+#include "material/packed_inputs.inc"
 };
 inline void check() {
     IMaterialVar plain{}, sun{"0.1|v2|minimum=0.4|vertex=0.75|lift=0.2|tint=1,0.5,1"},

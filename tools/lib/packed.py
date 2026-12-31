@@ -21,7 +21,7 @@ def schema():
     result = {}
     names = set()
     group = None
-    for line in (NATIVE / "packed_fields.inc").read_text(encoding="utf8").splitlines():
+    for line in (NATIVE / "material/packed_fields.inc").read_text(encoding="utf8").splitlines():
         line = line.partition("//")[0].strip()
         if not line:
             continue

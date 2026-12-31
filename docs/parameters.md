@@ -1,6 +1,6 @@
 # Gmod-lilToon 参数索引
 
-共 242 个自定义参数。类型、声明默认值和英文提示取自 [parameters.inc](../src/native/parameters.inc)。
+共 242 个自定义参数。类型、声明默认值和英文提示取自 [parameters.inc](../src/native/material/parameters.inc)。
 请通过 `python -B tools/parameter_docs.py` 重新生成本页。基础材质变量与常用组合见[材质编写指南](materials.md)。
 空纹理显示为「未指定」。实际采样还取决于功能开关、纹理是否绑定和着色器变体。
 

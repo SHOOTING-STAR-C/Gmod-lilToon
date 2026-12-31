@@ -64,7 +64,7 @@ python -B -m unittest discover -s tests -v
 
 Windows x64 GMod 的**材质解析总数**必须控制在 **255** 以内。当前 DLL 使用 13 个基础槽位和 242 个自定义槽位。[接口检查](../tools/lib/registration.py)核对槽位名称及回退路径的类型，[兼容测试](../tests/test_capacity.py)检查自定义参数的名称、类型和顺序。
 
-引擎还会把 VMT 中的未注册变量追加到参数表。旧版把 `$fallbackmaterial` 追加为第 256 项，8 位计数归零。此时即使材质能显示，投射灯绘制 Alpha Test 模型的阴影深度时也可能因查不到 `$basetexture` 而崩溃。现在 [LilShaderBase](../src/native/shader_base.h) 用闲置的 `$flashlighttextureframe` 槽位注册回退路径。不要在增强 VMT 中另写 `$flashlighttextureframe` 或追加未注册变量。原生回退 VMT 仍按原生着色器的规则编写。
+引擎还会把 VMT 中的未注册变量追加到参数表。旧版把 `$fallbackmaterial` 追加为第 256 项，8 位计数归零。此时即使材质能显示，投射灯绘制 Alpha Test 模型的阴影深度时也可能因查不到 `$basetexture` 而崩溃。现在 [LilShaderBase](../src/native/engine/shader_base.h) 用闲置的 `$flashlighttextureframe` 槽位注册回退路径。不要在增强 VMT 中另写 `$flashlighttextureframe` 或追加未注册变量。原生回退 VMT 仍按原生着色器的规则编写。
 
 `tools.check_engine --release` 的第一份测试材质同时启用回退和 Alpha Test，检查基础纹理、回退路径、裁切标记及阈值。若要验证投射灯阴影，还需在带阴影的投射灯下绘制该类模型。下表记录改动前的容量测试，已定义的键数会随材质变化。
 
@@ -87,13 +87,13 @@ python -B -m tools.check_engine --flashlight
 
 第一条只做离线检查。后面几条会跑[隔离客户端](../tools/check_engine.py)，需要 Steam 已登录、游戏已退出，系统临时目录还得有大约 10 GB 空余。脚本把必要的游戏资源复制到临时目录，禁掉创意工坊、插件和联机，打开 `gm_flatgrass` 单人地图，测完就结束这个副本。别把测试 DLL 装进正常的游戏目录。`--total 257` 是故意触发引擎报错的负对照，只能在隔离测试里用。
 
-[客户端脚本](../tests/engine_capacity.lua) 先用两份 VMT 分别测标量写法和打包写法，再通过原生动态路径把参数写进 c64。默认用一个只输出 c64 的测试 PS，分别测红、蓝两种颜色，报告存到 `build/engine-check/constants/`。`--surface` 改用发行版 PS，报告在 `build/engine-check/surface/`。前两种模式用的是测试版原生 DLL。`--release` 直接复制当前产物的 DLL 和两份 VCS，原样加载多层示例，检查纹理、参数、颜色和回退日志，三张 128 × 128 读回图和 JSON 存在 `build/engine-check/release/`。测完脚本会关掉自己起的子进程，结果看检查项。这套测试没有覆盖目标模型、整张地图的灯光和帧耗时。
+[客户端脚本](../tests/engine/engine_capacity.lua) 先用两份 VMT 分别测标量写法和打包写法，再通过原生动态路径把参数写进 c64。默认用一个只输出 c64 的测试 PS，分别测红、蓝两种颜色，报告存到 `build/engine-check/constants/`。`--surface` 改用发行版 PS，报告在 `build/engine-check/surface/`。前两种模式用的是测试版原生 DLL。`--release` 直接复制当前产物的 DLL 和两份 VCS，原样加载多层示例，检查纹理、参数、颜色和回退日志，三张 128 × 128 读回图和 JSON 存在 `build/engine-check/release/`。测完脚本会关掉自己起的子进程，结果看检查项。这套测试没有覆盖目标模型、整张地图的灯光和帧耗时。
 
 ## 离屏渲染回归
 
 在项目根目录运行 `python -B -m tools.check_surface --payload build/verify/payload`；验证默认产物时省略 `--payload`。本机要有 Direct3D 9 HAL、Windows SDK 和 MSVC，不用开游戏，也不用装模型。
 
-[检查工具](../tools/check_surface.py) 拿所选目录的顶点 VCS 和这次构建的 `build/reference_ps30.vcs`，交给 [DX9 测试](../tests/render_surface.cpp) 创建全部程序，再用 VS 4 和 PS 96、97 以及六种多层布局的基础组合画合成三角形。目标读回线性 RGBA8，每通道允许 2 级误差。覆盖的东西有：调制、色相、饱和度、明度、伽马、渐变解码、旋转、滚动、遮罩、双法线、压缩解码、受光分阶段混合、贴花、MSDF、双发光，另外还测原生分组、闪烁、负速度滚动和贴花边界。测试直接喂常量和采样数据，没走游戏里的材质解析、原生绘制状态、地图光源和帧耗时。
+[检查工具](../tools/check_surface.py) 拿所选目录的顶点 VCS 和这次构建的 `build/reference_ps30.vcs`，交给 [DX9 测试](../tests/dx9/render_surface.cpp) 创建全部程序，再用 VS 4 和 PS 96、97 以及六种多层布局的基础组合画合成三角形。目标读回线性 RGBA8，每通道允许 2 级误差。覆盖的东西有：调制、色相、饱和度、明度、伽马、渐变解码、旋转、滚动、遮罩、双法线、压缩解码、受光分阶段混合、贴花、MSDF、双发光，另外还测原生分组、闪烁、负速度滚动和贴花边界。测试直接喂常量和采样数据，没走游戏里的材质解析、原生绘制状态、地图光源和帧耗时。
 
 ### 采样器和画面回归
 
@@ -102,19 +102,19 @@ python -B tools/check_budget.py --payload build/verify/payload
 python -B -m tools.check_surface --payload build/verify/payload --preview
 ```
 
-[静态检查](../tools/check_budget.py) 反汇编实际 VCS 里的每个 PS，把采样器、字节数和估算指令槽记到 `build/ps_budget.json`，顺便核对新增布局和编译结果。布局表在 [style_profiles.inc](../src/native/style_profiles.inc)，Python 和原生 C++ 共用同一份。加一行以后要重编 DLL 和 VCS、更新数量测试，并确认原来的布局不会提前匹配。不同变体可以复用同一个槽号：要借 s9 就直接写 9，编译器会省掉这一行的闪粉开启变体，原生查表也会排除冲突。改了这张表导致程序总数变化，后面的紧凑变体起点也会跟着挪。
+[静态检查](../tools/check_budget.py) 反汇编实际 VCS 里的每个 PS，把采样器、字节数和估算指令槽记到 `build/ps_budget.json`，顺便核对新增布局和编译结果。布局表在 [style_profiles.inc](../src/native/layout/style_profiles.inc)，Python 和原生 C++ 共用同一份。加一行以后要重编 DLL 和 VCS、更新数量测试，并确认原来的布局不会提前匹配。不同变体可以复用同一个槽号：要借 s9 就直接写 9，编译器会省掉这一行的闪粉开启变体，原生查表也会排除冲突。改了这张表导致程序总数变化，后面的紧凑变体起点也会跟着挪。
 
-[紧凑表](../src/native/compact_profiles.inc) 每行写 MatCap 数量、反不反光、细节位。细节位 0 是调色，位 1 是第二法线。`NONE`、`PAIRS`、`ALL` 分别表示允许 0 个、任意 2 个、4 个独立混合遮罩，省略的遮罩当白色。每个布局按闪粉开、关各编两份 PS。想看每个扩展程序核对过哪些槽，用 `build/ps_budget.json` 里的 `bindings`。
+[紧凑表](../src/native/layout/compact_profiles.inc) 每行写 MatCap 数量、反不反光、细节位。细节位 0 是调色，位 1 是第二法线。`NONE`、`PAIRS`、`ALL` 分别表示允许 0 个、任意 2 个、4 个独立混合遮罩，省略的遮罩当白色。每个布局按闪粉开、关各编两份 PS。想看每个扩展程序核对过哪些槽，用 `build/ps_budget.json` 里的 `bindings`。
 
-[选择器回归](../tests/allocator_checks.h) 遍历 49,152 组样式输入，和逐行匹配的结果比对；再按预留规则核对 384 种多层组合，逐项比对 C++ 绑定和 HLSL 编译宏。[像素测试](../tests/compact_pixels.inc) 逐个验证四个遮罩的黑白响应、调色和第二法线强度。
+[选择器回归](../tests/dx9/allocator_checks.h) 遍历 49,152 组样式输入，和逐行匹配的结果比对；再按预留规则核对 384 种多层组合，逐项比对 C++ 绑定和 HLSL 编译宏。[像素测试](../tests/dx9/compact_pixels.inc) 逐个验证四个遮罩的黑白响应、调色和第二法线强度。
 
-离屏检查还会给每个新增的表面程序画一遍，验证三段阴影和遮罩、两束高光及流向、贴图占满、发光叠加、外壳方向、透明裁切和近距离修正。加 `--preview` 会调[球面场景](../tests/style_preview.inc)，把同一几何、同一灯光下逐项打开效果的结果存到 `build/surface_test/style.png`。这些测试用的是合成常量和纹理，没经过引擎的 VMT 加载流程。
+离屏检查还会给每个新增的表面程序画一遍，验证三段阴影和遮罩、两束高光及流向、贴图占满、发光叠加、外壳方向、透明裁切和近距离修正。加 `--preview` 会调[球面场景](../tests/dx9/style_preview.inc)，把同一几何、同一灯光下逐项打开效果的结果存到 `build/surface_test/style.png`。这些测试用的是合成常量和纹理，没经过引擎的 VMT 加载流程。
 
 ## 加一个参数
 
-[初始化表](../src/native/material_defaults.inc) 复用同一套 `SHADER_PARAM` 声明，第一次初始化时解析数字和向量。GMod 不会自动把 SDK 提示里的默认值写进没赋值的变量。只有 `IsDefined()` 为假的数值参数才会填默认值，显式写的 0、材质代理、可选纹理的缺省状态都保持原样。
+[初始化表](../src/native/material/material_defaults.inc) 复用同一套 `SHADER_PARAM` 声明，第一次初始化时解析数字和向量。GMod 不会自动把 SDK 提示里的默认值写进没赋值的变量。只有 `IsDefined()` 为假的数值参数才会填默认值，显式写的 0、材质代理、可选纹理的缺省状态都保持原样。
 
-1. 安全容量早就满了。要加新数值，优先复用已有语义，或者用带版本的组合字段：在 [packed_fields.inc](../src/native/packed_fields.inc) 的同一张字段表里加定义，原生解析器、[Python 打包器](../tools/lib/packed.py)、作者工具的 `packed.rs` 和生成的 `packed.schema.json` 都会按这张表走。多塞 `SHADER_PARAM` 是绕不过 255 的。加贴图还得另外核对纹理槽和纹理对象的加载。
+1. 安全容量早就满了。要加新数值，优先复用已有语义，或者用带版本的组合字段：在 [packed_fields.inc](../src/native/material/packed_fields.inc) 的同一张字段表里加定义，原生解析器、[Python 打包器](../tools/lib/packed.py)、作者工具的 `packed.rs` 和生成的 `packed.schema.json` 都会按这张表走。多塞 `SHADER_PARAM` 是绕不过 255 的。加贴图还得另外核对纹理槽和纹理对象的加载。
 2. 在 [lil_model.cpp](../src/native/lil_model.cpp) 的初始化阶段加载纹理、声明采样器状态和颜色空间；动态阶段设常量和纹理绑定。可选贴图没给时要定好回退行为。
 3. 在[像素程序](../src/shaders/surface_ps30.hlsl)或[顶点程序](../src/shaders/model_vs30.hlsl)里读同一个寄存器位置。先查[分配表](architecture.md)里哪些区域是留着的。
 4. 加了新的编译分支，C++ 程序选择、[编译组合](../tools/lib/contract.py)和[接口测试](../tests/test_project.py)要一起改。别为了连续变化的数值去建静态变体。
@@ -140,14 +140,14 @@ clang-format --dry-run --Werror src/native/lil_model.cpp src/native/registry.cpp
 
 ## 加扩展参数和采样语义
 
-1. 先看[扩展协议](packed.md)。往 [packed_fields.inc](../src/native/packed_fields.inc) 加字段，在 [packed_inputs.inc](../src/native/packed_inputs.inc) 或描边通道里接上计算。原生和 Python 读同一份名称、分量类型和默认值。光声明字段不会有效果。旧标签的语义保持不变，要做破坏性修改就另开一个新版本号。
-2. 加新的样式贴图时，这些地方要一起改：[style_inputs.inc](../src/native/style_inputs.inc) 的启用条件、纹理初始化、颜色空间，[布局选择器](../src/native/style_layout.h)的位宽，[联合分配](../src/native/compact_layout.h)的需求表，以及 HLSL 常量。如果动了可借用的槽位，空槽表、[分支采样](../src/shaders/style_routes.hlsl)和 Python 预算检查也要跟上。固定表优先，别为每种掩码组合单独生成程序。
-3. 跑 `python -B -m unittest discover -s tests`，重新构建后再跑 `python -B tools/check_runtime.py`、`python -B tools/check_budget.py` 和 `python -B -m tools.check_surface --preview`。DX9 工具同时会跑[参数上传](../tests/field_checks.h)、[分配穷举](../tests/multi_checks.h)和[多图像素检查](../tests/multi_pixels.inc)。穷举把 46 个布局、15 个非空图层掩码、4 种闪粉与透明组合、512 个样式掩码单独组合，一共 1,413,120 项，也包括超预算的输入。它测的是空槽分配器，有些输入真实材质根本不会产生。
+1. 先看[扩展协议](packed.md)。往 [packed_fields.inc](../src/native/material/packed_fields.inc) 加字段，在 [packed_inputs.inc](../src/native/material/packed_inputs.inc) 或描边通道里接上计算。原生和 Python 读同一份名称、分量类型和默认值。光声明字段不会有效果。旧标签的语义保持不变，要做破坏性修改就另开一个新版本号。
+2. 加新的样式贴图时，这些地方要一起改：[style_inputs.inc](../src/native/material/style_inputs.inc) 的启用条件、纹理初始化、颜色空间，[布局选择器](../src/native/layout/style_layout.h)的位宽，[联合分配](../src/native/layout/compact_layout.h)的需求表，以及 HLSL 常量。如果动了可借用的槽位，空槽表、[分支采样](../src/shaders/include/style_routes.hlsl)和 Python 预算检查也要跟上。固定表优先，别为每种掩码组合单独生成程序。
+3. 跑 `python -B -m unittest discover -s tests`，重新构建后再跑 `python -B tools/check_runtime.py`、`python -B tools/check_budget.py` 和 `python -B -m tools.check_surface --preview`。DX9 工具同时会跑[参数上传](../tests/dx9/field_checks.h)、[分配穷举](../tests/dx9/multi_checks.h)和[多图像素检查](../tests/dx9/multi_pixels.inc)。穷举把 46 个布局、15 个非空图层掩码、4 种闪粉与透明组合、512 个样式掩码单独组合，一共 1,413,120 项，也包括超预算的输入。它测的是空槽分配器，有些输入真实材质根本不会产生。
 4. 热重载要在游戏里另测：从普通数值切到 v2、同一变量改写、光照参数代理、显式重新加载材质。模型 VCS 里的静态常量和程序槽位不能靠代理热改，变了要重新用作者工具编译并换包。改了需要采样的贴图集合，必须重建材质状态。离屏测试用的是合成图元和模拟变量，不含 GMod 的 VMT 加载和帧耗时。
 
 ## P1 表面回归
 
-[双面与裁切测试](../tests/pass_pixels.inc) 直接调用原生常量上传函数，另外还有[双 MatCap](../tests/cap_pixels.inc)和[绘制状态记录](../tests/pass_state.h)。`tools.check_surface` 先跑旧程序再跑新增程序，检查透明预绘保不保留镂空、背面剔除和颜色、4×4 覆盖率、独立遮罩和描边。状态记录检查的是 SDK 调用意图，驱动实际行为、MSAA 和排序还得在 GMod 里测。
+[双面与裁切测试](../tests/dx9/pass_pixels.inc) 直接调用原生常量上传函数，另外还有[双 MatCap](../tests/dx9/cap_pixels.inc)和[绘制状态记录](../tests/dx9/pass_state.h)。`tools.check_surface` 先跑旧程序再跑新增程序，检查透明预绘保不保留镂空、背面剔除和颜色、4×4 覆盖率、独立遮罩和描边。状态记录检查的是 SDK 调用意图，驱动实际行为、MSAA 和排序还得在 GMod 里测。
 
 [预算检查](../tools/check_budget.py) 用反汇编把新增变体和对应的旧程序逐个比。多了采样器、槽号变了、或者多出纹理读取指令，都算失败。扩展程序表别按固定的 415 偏移去算，用 `P1_OFFSET` 和 `Compact::CoverageOffset`。
 

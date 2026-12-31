@@ -107,13 +107,13 @@ def probe(game, root, total, sdk, compiler, release):
     start = len(BUILTINS) + len(parameters())
     if total < start:
         raise ValueError("Too few parameters")
-    inc = src / "parameters.inc"
+    inc = src / "material/parameters.inc"
     with inc.open("a", encoding="utf8") as out:
         for i in range(start, total):
             print(f'SHADER_PARAM(PROBE{i}, SHADER_PARAM_TYPE_FLOAT, "0", "test")', file=out)
     fields = [252, 253, 249 if total == 255 else total - 1]
     names = [parameters()[i - len(BUILTINS)].name if i < start else f"PROBE{i}" for i in fields]
-    cpp = src / "lil_model.cpp"
+    cpp = src / "material/surface_constants.inc"
     code = cpp.read_text(encoding="utf8")
     marker = "pixels.SetPixelShaderConstant(64, color);"
     assert code.count(marker) == 1
@@ -134,7 +134,9 @@ def probe(game, root, total, sdk, compiler, release):
         }
     }
     """ % tuple(names)
-    cpp.write_text("#include <stdio.h>\n" + code.replace(marker, hook + marker), encoding="utf8")
+    cpp.write_text(code.replace(marker, hook + marker), encoding="utf8")
+    model = src / "lil_model.cpp"
+    model.write_text("#include <stdio.h>\n" + model.read_text(encoding="utf8"), encoding="utf8")
     if release:
         shutil.copyfile(PAYLOAD / "bin/win64/game_shader_dx9.dll", native / "game_shader_dx9.dll")
         shutil.copytree(
@@ -174,7 +176,7 @@ def probe(game, root, total, sdk, compiler, release):
         )
     client = root / "garrysmod/lua/autorun/client"
     client.mkdir(parents=True, exist_ok=True)
-    lua = (ROOT / "tests/engine_capacity.lua").read_text(encoding="utf8")
+    lua = (ROOT / "tests/engine/engine_capacity.lua").read_text(encoding="utf8")
     if release:
         shutil.copyfile(
             ROOT / "runtime/lilsource_core/lua/autorun/client/lilsource_status.lua",
@@ -238,7 +240,7 @@ def flashlight_scene(root):
     demo = gmod / "materials/lilsource/demo.vmt"
     demo.write_text(demo.read_text().replace('"$color"', '"$maincolor" "[0.22 0.22 0.22 1]"\n    "$color"'))
     (gmod / "cfg/game.cfg").write_text("mp_flashlight 1\n")
-    shutil.copyfile(ROOT / "tests/engine_flashlight.lua", gmod / "lua/autorun/lil_beam.lua")
+    shutil.copyfile(ROOT / "tests/engine/engine_flashlight.lua", gmod / "lua/autorun/lil_beam.lua")
 
 
 def verify_flashlight(root, report):

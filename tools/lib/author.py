@@ -5,6 +5,7 @@ import struct
 import subprocess
 
 from .paths import NATIVE, ROOT
+from .profile_rows import PROFILE_SOURCE
 from .ps32 import AMBIENT, inspect, link, live_rows
 
 
@@ -45,7 +46,7 @@ def templates(out, programs, *, pixel=False, legacy=False):
 
 def compile_tool(cl, env, out):
     subprocess.run([cl, "/nologo", "/std:c++17", "/O2", "/MT", "/EHsc", "/utf-8", "/c",
-                    "/DAUTHOR_LIBRARY", "/I" + str(NATIVE), "profile.cpp", "/Foauthor.obj"],
+                    "/DAUTHOR_LIBRARY", "/I" + str(NATIVE), str(PROFILE_SOURCE), "/Foauthor.obj"],
                    cwd=out, env=env, check=True)
     env["LIL_TEMPLATES"] = str(out / "templates.bin")
     env["LIL_PIXEL_TEMPLATES"] = str(out / "pixel_templates.bin")

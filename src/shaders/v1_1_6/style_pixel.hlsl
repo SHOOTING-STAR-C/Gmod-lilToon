@@ -12,7 +12,7 @@ float4 lobe2 : register(c140);
 float4 lobePower : register(c141); // first, second, cap1 enabled, cap2 enabled
 
 #if MULTI_STYLE
-#include "../style_routes.hlsl"
+#include "../include/style_routes.hlsl"
 #else
 #ifdef SLOT_STRENGTH
 sampler2D styleSTRENGTH : register(SLOT_STRENGTH);

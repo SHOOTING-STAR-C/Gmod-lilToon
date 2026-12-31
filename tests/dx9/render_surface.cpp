@@ -9,13 +9,13 @@
 #include <vector>
 #include <string>
 #include <cstring>
-#include "../src/native/layer_layout.h"
-#include "../src/native/compact_layout.h"
-#include "../src/native/outline_options.h"
-#include "../src/native/surface_pass.h"
+#include "layout/layer_layout.h"
+#include "layout/compact_layout.h"
+#include "material/outline_options.h"
+#include "material/surface_pass.h"
 #include "pass_state.h"
 #include "allocator_checks.h"
-#include "../src/native/layer_math.h"
+#include "material/layer_math.h"
 
 using Microsoft::WRL::ComPtr;
 #define CHECK(call) check((call), #call, __LINE__)

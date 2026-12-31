@@ -16,7 +16,7 @@ PROBE = r'''
 #define LIL_ADDON_ABI "0123456789ab"
 #define LIL_CORE_KEY "glt_0123456789ab_0123456789abcdef_ps30"
 void Warning(const char *, ...) {}
-#include "diagnostics.inc"
+#include "engine/diagnostics.inc"
 
 static void draw(bool fail) {
     int material;

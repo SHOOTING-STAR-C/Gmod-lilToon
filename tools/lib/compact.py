@@ -10,7 +10,7 @@ SETS = {"NONE": (0,), "PAIRS": (3, 5, 9, 6, 10, 12), "ALL": (15,)}
 
 
 def profiles():
-    for line in (NATIVE / "compact_profiles.inc").read_text(encoding="utf8").splitlines():
+    for line in (NATIVE / "layout/compact_profiles.inc").read_text(encoding="utf8").splitlines():
         if not line or line.startswith("//"):
             continue
         m = re.fullmatch(r"(NONE|PAIRS|ALL)\(([012]),([01]),([0-3])\)", line)

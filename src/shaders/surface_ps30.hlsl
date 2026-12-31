@@ -18,7 +18,7 @@ float4 cameraRight : register(c70);
 float4 cameraUp : register(c71);
 float4 controls : register(c72); // bump scale, shadow strength, cancel camera roll, shadow mask
 float4 probe : register(c73); // monochrome, unlit, reserved, split HDR range
-#include "lighting.hlsl"
+#include "include/lighting.hlsl"
 float4 cone : register(c90); // inverse cone width, exponent, enabled
 float4 capTint : register(c91);
 float4 cap2Tint : register(c92);
@@ -72,7 +72,7 @@ sampler2D glitterMap : register(s9);
 #endif
 
 #if MAIN_DETAIL
-#include "main_surface.hlsl"
+#include "include/main_surface.hlsl"
 #endif
 
 struct Surface {
@@ -96,10 +96,10 @@ float3 blendLayer(float3 dst, float3 src, float3 weight, float mode) {
     return lerp(dst,target,weight);
 }
 #if LAYER_LAYOUT
-#include "layers.hlsl"
+#include "include/layers.hlsl"
 #endif
 #if STYLE
-#include "style.hlsl"
+#include "include/style.hlsl"
 #endif
 float2 capCoords(float3 view,float3 n,float cancelRoll,float perspective,float4 st) {
     view=lerp(cross(cameraRight.xyz,cameraUp.xyz),view,perspective);
