@@ -8,6 +8,15 @@
 #include "engine/addon.h"
 
 #include "engine/shader_base.h"
+#include "rtx/rtx_liltoon_api.h"
+bool rtxToonEnabled();
+bool beginRtxToon(const rtxliltoon_Draw &data);
+void endRtxToon();
+
+// The RTX guard reports DX80 to third-party shaders only in fixed-function mode.
+static bool useRtxToon() {
+    return rtxToonEnabled() && g_pHardwareConfig && g_pHardwareConfig->GetDXSupportLevel() == 80;
+}
 
 __BEGIN_SHADER_INTERNAL(LilShaderBase, GmodLilToon, "Three toon shadow bands, dual MatCap, reflection, rim and glitter", 0)
 BEGIN_SHADER_PARAMS
@@ -26,6 +35,10 @@ static constexpr const char *s_Name = "Gmod-lilToon";
 SHADER_INIT_PARAMS() {
     Diag::info("params init=%x material=%.240s", Diag::materialId(params), pMaterialName ? pMaterialName : "?");
 #include "material/material_defaults.inc"
+    if (useRtxToon()) {
+        SET_FLAGS2(MATERIAL_VAR2_LIGHTING_VERTEX_LIT);
+        return;
+    }
     const auto *geometry=extension<Packed::Lighting>(params[ASUNLIT],false,"$asunlit");
     if (geometry && geometry->valid && geometry->scene[0]>0)
         SET_FLAGS2(MATERIAL_VAR2_NEEDS_FULL_FRAME_BUFFER_TEXTURE);
@@ -57,7 +70,7 @@ const char *fallback(IMaterialVar **params) const {
         Diag::info("hardware dx=%d psConstants=%d vsConstants=%d", dx, ps, vs);
         reported = true;
     }
-    if (dx < 95 || ps < 32 || vs < 236) {
+    if (!useRtxToon() && (dx < 95 || ps < 32 || vs < 236)) {
         Diag::warning("Gmod-lilToon: hardware fallback init=%x dx=%d psConstants=%d vsConstants=%d\n",
                       Diag::materialId(params), dx, ps, vs);
         return "VertexLitGeneric";
@@ -182,10 +195,13 @@ void render(IMaterialVar **params, IShaderShadow *pShaderShadow, IShaderDynamicA
         return;
     }
     trace.binding(binding.name, binding.main.logical, binding.main.slot, binding.pre.logical, binding.pre.slot);
+    const bool rtx = useRtxToon();
     const bool warn = pShaderShadow != nullptr;
     const float lightLift = binding.lift;
 #include "material/surface_inputs.inc"
+    if (!rtx) {
 #include "passes/flashlight_pass.inc"
+    }
 #include "layout/select.inc"
 
     // Optional depth-writing prepass for transparent surfaces.
@@ -203,6 +219,7 @@ void render(IMaterialVar **params, IShaderShadow *pShaderShadow, IShaderDynamicA
 #include "passes/surface_textures.inc"
 #include "material/surface_constants.inc"
             trace.stage(prepass ? "pre.lighting" : "main.lighting");
+#include "rtx/rtx_draw.inc"
 #include "passes/surface_lighting.inc"
             uploadGeometry(pShaderAPI, fields.light);
             pShaderAPI->SetVertexShaderConstant(48, params[BASETEXTURETRANSFORM]->GetMatrixValue().Base(), 2);
@@ -214,9 +231,10 @@ void render(IMaterialVar **params, IShaderShadow *pShaderShadow, IShaderDynamicA
         trace.stage(prepass ? "pre.draw" : "main.draw");
         Draw();
     };
-    if (transparent && preCutoff >= 0)
+    if (!rtx && transparent && preCutoff >= 0)
         drawLayer(true);
     drawLayer(false);
+    if (rtx) return;
 #include "passes/outline_pass.inc"
 }
 END_SHADER

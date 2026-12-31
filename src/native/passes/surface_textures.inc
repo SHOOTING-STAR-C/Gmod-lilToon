@@ -1,4 +1,4 @@
-if (sceneRead && geometryEnabled(fields.light))
+if (!rtx && sceneRead && geometryEnabled(fields.light))
     pShaderAPI->BindStandardTexture(SHADER_SAMPLER9,TEXTURE_FRAME_BUFFER_FULL_TEXTURE_0);
 BindTexture(SHADER_SAMPLER0, BASETEXTURE, FRAME);
 if (first)

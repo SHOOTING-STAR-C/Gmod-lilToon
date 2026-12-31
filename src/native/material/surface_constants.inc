@@ -81,8 +81,9 @@ if (extended) {
     vector(78, BUMP2NDUV);
     set(79, tone, gradation, f(BUMP2NDSCALE), second);
 
-    uploadMainUV(pShaderAPI, &pixels, mainST, motion, animated, rawBC, pass,
-                 params[BASETEXTURETRANSFORM]->GetMatrixValue().Base(), prepass, false);
+    if (!rtx)
+        uploadMainUV(pShaderAPI, &pixels, mainST, motion, animated, rawBC, pass,
+                     params[BASETEXTURETRANSFORM]->GetMatrixValue().Base(), prepass, false);
 }
 if (cap) {
     vector(91, MATCAPCOLOR);

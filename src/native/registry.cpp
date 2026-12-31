@@ -12,6 +12,7 @@
 #include "filesystem.h"
 #include "addon_abi.inc"
 #include "engine/diagnostics.inc"
+#include "rtx/rtx_liltoon_probe.h"
 #include "engine/addon_files.inc"
 
 class IShaderSystem;
@@ -85,11 +86,13 @@ class Registry final : public IShaderDLL, public ShaderRegistry004 {
         ++Addon::generation;
         connected = true;
         Diag::info("connect ready generation=%u filesystem=%d", Addon::generation, !!Addon::files);
+        reportRtxLilToon();
         return true;
     }
     void DisconnectNew(bool materialSystem) override {
         Diag::info("disconnect generation=%u materialSystem=%d", Addon::generation, materialSystem);
         connected = false;
+        clearRtxLilToon();
         outlineTextureAPI = nullptr;
         Addon::files = nullptr;
         ++Addon::generation;

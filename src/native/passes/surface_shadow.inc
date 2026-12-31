@@ -1,4 +1,12 @@
 SetInitialShadowState();
+if (rtx) {
+    pShaderShadow->DrawFlags(SHADER_DRAW_POSITION | SHADER_DRAW_NORMAL | SHADER_DRAW_TEXCOORD0);
+    pShaderShadow->EnableTexture(SHADER_SAMPLER0, true);
+    materialState(pShaderShadow, pass, false, preCutoff, params[PREMULTIPLY]->GetIntValue() != 0,
+                  params[TRANSPARENTZWRITE]->GetIntValue() != 0);
+    Draw();
+    return;
+}
 pShaderShadow->VertexShaderVertexFormat(VERTEX_POSITION | VERTEX_NORMAL | VERTEX_FORMAT_COMPRESSED, 1,
                                         0, 4);
 pShaderShadow->EnableTexture(SHADER_SAMPLER0, true);

@@ -98,6 +98,7 @@ enum {
 // Evaluate the same material inputs, sampler layout and constant rows as the draw pass.
 void eval(IMaterialVar **params, IShaderDynamicAPI *pShaderAPI) {
     constexpr bool warn = false;
+    constexpr bool rtx = false;
     const float lightLift = params[LOWLIGHTLIFT]->GetFloatValue();
 #include "material/surface_inputs.inc"
 #include "layout/select.inc"
